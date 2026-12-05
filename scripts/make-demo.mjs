@@ -1,35 +1,68 @@
 // Демо-данные для ручной проверки: два менеджера, их файлы и выгрузки 1С в папке demo/.
-// Запуск: node scripts/make-demo.mjs. Шаблоны отчётов — из «refs files».
+// Запуск: node scripts/make-demo.mjs. Оформление файлов — из образцов в «refs files»:
+// шапка, ширина колонок, закрепление, фильтр и стили строк те же, меняются только данные.
 import { mkdir } from 'node:fs/promises'
 import ExcelJS from 'exceljs'
 
 const d = (s) => new Date(`${s}T00:00:00Z`)
-const MANAGER_HEAD = ['Менеджер', '№ заказа', 'Заказчик', 'Валюта', 'Сумма счета', 'Сумма оплаты', 'ДЗ по счету', 'В руб. (USD/EUR)', 'Дата последней реализации', 'Дата платежа (1С)', 'Дата оплаты (план)', 83.04]
-const ONEC_HEAD = ['Размещен к закупке', 'Клиент', 'Номер', 'Резевный счет', 'ИНК образцы', 'Валюта', '% оплаты', '% отгрузки', 'Сумма', 'Долг клиента', 'Дата отгрузки, факт']
+const SAMPLE_MANAGER = 'refs files/managers/ДЗ Рома 01.12.xlsx'
+const SAMPLE_1C = 'refs files/1C/1с рома 01.12.xlsx'
+
+/** Стили ячеек строки образца по колонкам — до очистки листа. */
+const rowStyles = (ws, r, width) => Array.from({ length: width }, (_, c) => structuredClone(ws.getRow(r).getCell(c + 1).style))
+
+/** Очищает строки под шапкой: значения и стили. */
+function clearBelowHeader(ws) {
+  for (let r = 2; r <= ws.rowCount; r++) {
+    ws.getRow(r).eachCell({ includeEmpty: true }, (c) => {
+      c.value = null
+      c.style = {}
+    })
+  }
+}
+
+/** Пишет строки данных со стилем строки образца. */
+function writeRows(ws, rows, styleFor) {
+  rows.forEach((values, i) => {
+    const row = ws.getRow(i + 2)
+    styleFor(values, i).forEach((style, c) => (row.getCell(c + 1).style = structuredClone(style)))
+    values.forEach((v, c) => (row.getCell(c + 1).value = v))
+  })
+}
 
 async function managerFile(path, name, rows) {
   const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('Дебиторка')
-  ws.addRow(MANAGER_HEAD).font = { bold: true }
-  rows.forEach((r, i) => {
-    const row = ws.addRow([name, ...r])
-    row.getCell(7).value = { formula: `E${i + 2}-F${i + 2}` }
-    for (const c of [5, 6, 7]) row.getCell(c).numFmt = '#,##0.00'
-    for (const c of [9, 10, 11]) row.getCell(c).numFmt = 'dd.mm.yyyy'
+  await wb.xlsx.readFile(SAMPLE_MANAGER)
+  const ws = wb.worksheets[0]
+  const width = 12
+  // Строка 2 образца — обычный заказ, строка 5 — заливка валютного блока.
+  const plain = rowStyles(ws, 2, width)
+  const foreign = rowStyles(ws, 5, width)
+  for (const st of [...plain, ...foreign]) st.font = { ...st.font, color: undefined }
+  clearBelowHeader(ws)
+  const data = rows.map((r, i) => {
+    const values = [name, ...r]
+    values[6] = { formula: `E${i + 2}-F${i + 2}` }
+    return values
   })
-  ws.columns.forEach((c) => (c.width = 20))
+  writeRows(ws, data, (values) => (values[3] === 'руб.' ? plain : foreign.map((f, c) => (c < 8 ? f : plain[c]))))
   await wb.xlsx.writeFile(path)
 }
 
 async function oneCFile(path, rows) {
   const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('TDSheet')
-  ws.addRow(ONEC_HEAD).font = { bold: true }
-  for (const [r, grey] of rows) {
-    const row = ws.addRow(r)
-    row.eachCell((c) => (c.font = { color: { argb: grey ? 'FFA0A0A4' : 'FF333333' } }))
-  }
-  ws.columns.forEach((c) => (c.width = 18))
+  await wb.xlsx.readFile(SAMPLE_1C)
+  const ws = wb.worksheets[0]
+  const width = 11
+  // В образце строка 2 — серая (закрыта бухгалтерией), строка 4 — обычная.
+  const grey = rowStyles(ws, 2, width)
+  const open = rowStyles(ws, 4, width)
+  clearBelowHeader(ws)
+  writeRows(
+    ws,
+    rows.map(([r]) => r),
+    (_, i) => (rows[i][1] ? grey : open),
+  )
   await wb.xlsx.writeFile(path)
 }
 

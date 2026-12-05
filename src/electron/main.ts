@@ -2,7 +2,7 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
 import type { Prepared } from '../application/stages'
-import { applyCheck, buildReports, runCheck, runDir } from '../application/stages'
+import { applyCheck, buildReports, resetReports, runCheck, runDir } from '../application/stages'
 import type { Letter } from '../domain/letters'
 import type { Mapping, Settings } from '../domain/types'
 import { openOutlookDraft } from '../infra/outlook'
@@ -71,7 +71,12 @@ async function main() {
   ipcMain.handle(
     'runCheck',
     guarded(async (): Promise<CheckView> => {
-      prepared = await runCheck(settings, log)
+      const next = await runCheck(settings, log)
+      // Новая проверка сбрасывает этап 2: отчёты и письма о дате оплаты строятся заново.
+      // Сброс — после удачной проверки: при ошибке проверки отчёты остаются.
+      await resetReports(settings, log)
+      for (const [k, l] of letters) if (l.stage === 'B') letters.delete(k)
+      prepared = next
       return {
         managers: prepared.map((p) => ({
           managerId: p.manager.id,

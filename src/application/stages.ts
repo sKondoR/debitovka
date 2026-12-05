@@ -1,4 +1,4 @@
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
@@ -164,6 +164,30 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
   return { letters, remember }
 }
 
+/** Файлы отчётов этапа B за дату отчёта. */
+export const reportPaths = (s: Settings) => {
+  const date = formatDate(s.reportDate)
+  return [join(runDir(s), `ОБЩАЯ ДЗ ${date}.xlsx`), join(runDir(s), `ДЗ ${date}.xlsx`)]
+}
+
+/**
+ * Сброс этапа B перед новой проверкой: отчёты строятся из копий, а копии сейчас перепишутся.
+ * Открытый в Excel отчёт удалить нельзя — тогда проверка не начинается.
+ */
+export async function resetReports(s: Settings, log: Log) {
+  if (!s.paths.resultsDir) return
+  for (const p of reportPaths(s)) {
+    if (!(await isFile(p))) continue
+    try {
+      await rm(p)
+      log('info', `Этап 2 сброшен: удалён ${p}. После проверки соберите отчёты заново.`)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      throw new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось удалить ${p}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось удалить ${p}: ${(err as Error).message}`)
+    }
+  }
+}
+
 /** Этап B: ОБЩАЯ и ДЗ из исправленных копий (задачи 4–5) и письма о дате оплаты (план). */
 export async function buildReports(s: Settings, log: Log): Promise<{ letters: Letter[]; files: string[] }> {
   const dir = copiesDir(s)
@@ -208,7 +232,7 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
   }
 
   const date = formatDate(s.reportDate)
-  const generalPath = join(runDir(s), `ОБЩАЯ ДЗ ${date}.xlsx`)
+  const [generalPath, debtPath] = reportPaths(s) as [string, string]
   const general = planSheet(blocks, GENERAL)
   await writeReport({
     template: s.paths.templateGeneral,
@@ -223,7 +247,6 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
   log('done', `Сохранён ${generalPath}.`)
 
   const dz = debtBlocks(blocks, s.reportDate)
-  const debtPath = join(runDir(s), `ДЗ ${date}.xlsx`)
   const debt = planSheet(dz, DEBT)
   await writeReport({
     template: s.paths.templateDebt,

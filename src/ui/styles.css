@@ -437,8 +437,8 @@ input.color-input { width: 52px; min-height: 36px; padding: 3px; cursor: pointer
 
 /* Задачи: две карточки этапов рядом. */
 .stage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; }
-.stage { justify-content: space-between; }
-.stage > button.primary { align-self: flex-start; }
+.stage { justify-content: flex-start; }
+.stage > button.primary { align-self: flex-start; margin-top: auto; }
 .stage-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lime); color: var(--on-lime); font-weight: 700; font-size: 13px; margin-right: 4px; }
 button .icon[data-spin], .stage button:disabled .icon { animation: spin 900ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -477,3 +477,5 @@ button .icon[data-spin], .stage button:disabled .icon { animation: spin 900ms li
 .inline-field { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-2); }
 input.narrow-input { width: 120px; }
 .help-pop h3 { font-size: 16px; color: var(--ink); }
+.stage-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; color: var(--ink-2); line-height: 1.5; }
+.stage-steps li::marker { color: var(--muted); }

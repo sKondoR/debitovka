@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { access, mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
@@ -7,7 +7,7 @@ import { defaultSettings } from '../domain/settings'
 import type { Settings } from '../domain/types'
 import { shiftFormula } from '../infra/xlsx'
 import type { LogLevel } from './stages'
-import { applyCheck, buildReports, copiesDir, runCheck, runDir } from './stages'
+import { applyCheck, buildReports, copiesDir, reportPaths, resetReports, runCheck, runDir } from './stages'
 
 const REFS = join(process.cwd(), 'refs files')
 const d = (s: string) => new Date(`${s}T00:00:00Z`)
@@ -137,6 +137,12 @@ describe('этапы A и B на синтетических файлах', () =>
       })
     }
     expect(leftovers).toEqual([])
+  })
+
+  it('новая проверка сбрасывает этап 2: отчёты удаляются', async () => {
+    await resetReports(s, log)
+    for (const p of reportPaths(s)) await expect(access(p)).rejects.toThrow()
+    expect(lines.some(([, t]) => t.startsWith('Этап 2 сброшен'))).toBe(true)
   })
 })
 
