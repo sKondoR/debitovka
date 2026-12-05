@@ -1,0 +1,42 @@
+{
+  "name": "debitorka",
+  "productName": "Дебиторка",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Дебиторка: проверка файлов менеджеров по 1С и сборка отчётов ОБЩАЯ и ДЗ",
+  "main": "dist/electron/main.cjs",
+  "dependencies": {
+    "@fontsource-variable/onest": "^5.3.1",
+    "exceljs": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.6.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "vite build && node scripts/build-electron.mjs",
+    "start": "pnpm build && electron .",
+    "dist": "pnpm build && electron-builder --win nsis",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "build": {
+    "appId": "ru.debitorka.app",
+    "productName": "Дебиторка",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "package.json"],
+    "win": { "target": "nsis", "icon": "src/electron/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

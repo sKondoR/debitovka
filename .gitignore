@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+*.log
+.env
+.env.*
+!.env.example
+coverage/
+
+# Ключи и учётные данные — никогда не в git
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+credentials.json
+demo/

@@ -1,0 +1,75 @@
+/** Значение ячейки после чтения: формулы уже заменены результатом, даты — объекты Date. */
+export type CellValue = string | number | boolean | Date | null
+
+/** Лист таблицы без Excel: строка шапки и строки данных с номерами строк листа. */
+export interface Grid {
+  headerRow: number
+  headers: string[]
+  rows: GridRow[]
+}
+
+export interface GridRow {
+  /** Номер строки на листе Excel (с 1). */
+  row: number
+  cells: CellValue[]
+  /** Цвет шрифта строки ARGB (FFA0A0A4) или null, если цвет не задан явно. */
+  fontArgb: string | null
+}
+
+export type Currency = 'RUB' | 'USD' | 'EUR' | 'CNY'
+export const CURRENCIES: Currency[] = ['RUB', 'USD', 'EUR', 'CNY']
+export const FOREIGN: Exclude<Currency, 'RUB'>[] = ['USD', 'EUR', 'CNY']
+/** Как валюта пишется в ячейке «Валюта» отчётов. */
+export const CURRENCY_LABEL: Record<Currency, string> = { RUB: 'руб.', USD: 'USD', EUR: 'EUR', CNY: 'CNY' }
+
+/** Дата без времени: «2026-12-05». Строка, чтобы часовой пояс не сдвигал день. */
+export type IsoDate = string
+
+export interface Manager {
+  id: string
+  lastName: string
+  firstName: string
+  email: string
+  /** «Дата оплаты (1С)» этого менеджера клиент проверяет вручную. */
+  manualPay1C: boolean
+}
+
+export const managerFullName = (m: Manager) => `${m.lastName} ${m.firstName}`.trim()
+
+export type Rates = Record<Exclude<Currency, 'RUB'>, number | null>
+
+/** Одобренная пара «как было → как надо», запоминается, если включена память. */
+export interface Mapping {
+  kind: 'column' | 'firm'
+  from: string
+  to: string
+}
+
+export type SectionKey = 'paid' | 'shipDate' | 'missing' | 'dupes' | 'plan'
+
+export interface LetterTemplates {
+  subject: string
+  body: string
+  sections: Record<SectionKey, string>
+}
+
+export interface Settings {
+  managers: Manager[]
+  paths: {
+    templateGeneral: string
+    templateDebt: string
+    managersDir: string
+    oneCDir: string
+    resultsDir: string
+  }
+  reportDate: IsoDate
+  rates: Rates
+  rules: {
+    kopeckThreshold: number
+    greyFont: string
+    currencyFill: Record<Currency, string>
+    rememberMappings: boolean
+  }
+  mappings: Mapping[]
+  letters: LetterTemplates
+}

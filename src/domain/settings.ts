@@ -1,0 +1,41 @@
+import { DEFAULT_LETTERS } from './letters'
+import type { IsoDate, Settings } from './types'
+
+export const todayIso = (): IsoDate => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Настройки при первом запуске. Цвета валют — светлые заливки, как в шаблоне ОБЩАЯ. */
+export function defaultSettings(): Settings {
+  return {
+    managers: [],
+    paths: { templateGeneral: '', templateDebt: '', managersDir: '', oneCDir: '', resultsDir: '' },
+    reportDate: todayIso(),
+    rates: { USD: null, EUR: null, CNY: null },
+    rules: {
+      kopeckThreshold: 1,
+      greyFont: 'A0A0A4',
+      currencyFill: { RUB: '', USD: 'FBE5D6', EUR: 'DDEBF7', CNY: 'E2EFDA' },
+      rememberMappings: false,
+    },
+    mappings: [],
+    letters: DEFAULT_LETTERS,
+  }
+}
+
+/** Сохранённые настройки поверх значений по умолчанию: новые поля получают значения по умолчанию. */
+export function mergeSettings(saved: Partial<Settings>): Settings {
+  const d = defaultSettings()
+  return {
+    ...d,
+    ...saved,
+    paths: { ...d.paths, ...saved.paths },
+    rates: { ...d.rates, ...saved.rates },
+    rules: { ...d.rules, ...saved.rules, currencyFill: { ...d.rules.currencyFill, ...saved.rules?.currencyFill } },
+    letters: { ...d.letters, ...saved.letters, sections: { ...d.letters.sections, ...saved.letters?.sections } },
+  }
+}
+
+/** Фамилии менеджеров по алфавиту: в этом порядке идут блоки отчётов. */
+export const byLastName = <T extends { lastName: string }>(list: T[]) => [...list].sort((a, b) => a.lastName.localeCompare(b.lastName, 'ru'))
