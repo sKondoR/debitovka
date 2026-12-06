@@ -76,7 +76,15 @@ export interface Settings {
     resultsDir: string
   }
   reportDate: IsoDate
+  /** День последнего запуска. В новый день дата отчёта становится сегодняшней. Пусто — приложение ещё не запускалось. */
+  openedOn: IsoDate | ''
   rates: Rates
+  ratesApi: {
+    /** Адрес сервиса курсов, {дата} — дата отчёта. */
+    url: string
+    /** Что вернул сервис и на какую дату отчёта. Курс в поле, который отличается от загруженного, изменён вручную. */
+    loaded: { date: IsoDate; at: string; rates: Rates } | null
+  }
   rules: {
     kopeckThreshold: number
     greyFont: string

@@ -1,9 +1,11 @@
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, shell } from 'electron'
 import { createSession } from '../application/session'
 import { resultsFolder } from '../application/stages'
-import type { Settings } from '../domain/types'
+import { loadRates } from '../application/rates'
+import { startDay, todayIso } from '../domain/settings'
+import type { IsoDate, Settings } from '../domain/types'
 import { openOutlookDraft } from '../infra/outlook'
 import { settingsStore } from '../infra/settings-store'
 import type { LogLine } from './api'
@@ -14,7 +16,9 @@ app.commandLine.appendSwitch('lang', 'ru')
 async function main() {
   await app.whenReady()
   const store = settingsStore(join(app.getPath('userData'), 'settings.json'))
-  let settings = await store.load()
+  const saved = await store.load()
+  let settings = startDay(saved, todayIso())
+  if (settings !== saved) await store.save(settings)
 
   const win = new BrowserWindow({
     width: 1400,
@@ -71,6 +75,11 @@ async function main() {
     const res = await dialog.showOpenDialog(win, kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
+  ipcMain.handle(
+    'loadRates',
+    // net.fetch идёт через сеть Chromium: берёт системный прокси, как браузер.
+    guarded((url: string, date: IsoDate) => loadRates(url, date, (u, init) => net.fetch(u, init), log)),
+  )
   ipcMain.handle('runCheck', guarded(session.check))
   ipcMain.handle('applyCheck', guarded(session.approve))
   ipcMain.handle('buildReports', guarded(session.build))

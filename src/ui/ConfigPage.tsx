@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { DEFAULT_LETTERS, SECTION_KEYS, SECTIONS } from '../domain/letters'
+import { CBR_URL, cbrPageUrl, changedRates, loadedRates } from '../domain/rates'
 import { isHexColor, missingRates } from '../domain/settings'
 import type { Currency, Settings } from '../domain/types'
-import { CURRENCIES } from '../domain/types'
-import { num } from '../domain/values'
+import { CURRENCIES, FOREIGN } from '../domain/types'
+import { formatDate, formatNumber, num } from '../domain/values'
 import { appApi } from './app-api'
 import { Help } from './Help'
 import type { HelpTopic } from './help-texts'
@@ -21,16 +22,20 @@ const TABS: { key: Tab; label: string; icon: IconName; help: HelpTopic }[] = [
 
 type Props = { settings: Settings; onChange: (s: Settings) => void }
 
-export function ConfigPage(props: Props) {
+/** Загрузка курсов с сервиса: идёт ли запрос и чем кончилась последняя попытка. */
+export type RatesLoad = { busy: boolean; error: string | null }
+
+export function ConfigPage(props: Props & { ratesLoad: RatesLoad; onLoadRates: () => void }) {
   const [tab, setTab] = useState<Tab>('paths')
   const current = TABS.find((t) => t.key === tab)!
   const s = props.settings
   const pathsFilled = Object.values(s.paths).filter(Boolean).length
   const ratesFilled = Object.values(s.rates).filter((v) => v !== null).length
+  const ratesChanged = changedRates(s).length
 
   const state: Record<Tab, string> = {
     paths: `${pathsFilled} из 5`,
-    rates: `курсов ${ratesFilled} из 3`,
+    rates: `курсов ${ratesFilled} из 3${ratesChanged ? `, вручную ${ratesChanged}` : ''}`,
     rules: s.rules.rememberMappings ? 'память вкл.' : 'память выкл.',
     letters: 'шаблонов 7',
   }
@@ -106,13 +111,23 @@ function Paths({ settings, onChange }: Props) {
   )
 }
 
-/** Числовое поле с запятой: строку держим отдельно, иначе «82,» стёрлось бы при наборе. */
-function NumberInput(props: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; label: string }) {
-  const [textValue, setText] = useState(props.value === null ? '' : String(props.value).replace('.', ','))
+const numberText = (v: number | null) => (v === null ? '' : String(v).replace('.', ','))
+
+/**
+ * Числовое поле с запятой: строку держим отдельно, иначе «82,» стёрлось бы при наборе.
+ * Значение сменилось извне (курсы загружены) — строка показывает новое значение.
+ */
+function NumberInput(props: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; label: string; highlight?: boolean }) {
+  const [textValue, setText] = useState(numberText(props.value))
+  const [shown, setShown] = useState(props.value)
+  if (props.value !== shown) {
+    setShown(props.value)
+    if (num(textValue) !== props.value) setText(numberText(props.value))
+  }
   const bad = textValue.trim() !== '' && num(textValue) === null
   return (
     <input
-      className="narrow-input"
+      className={props.highlight ? 'narrow-input is-changed' : 'narrow-input'}
       inputMode="decimal"
       aria-label={props.label}
       aria-invalid={bad}
@@ -129,7 +144,13 @@ function NumberInput(props: { value: number | null; onChange: (v: number | null)
 
 const RATE_LABELS = { USD: 'Доллар США', EUR: 'Евро', CNY: 'Юань' } as const
 
-function Rates({ settings, onChange }: Props) {
+/** Время загрузки курсов: «07.12.2026 10:15». */
+const loadedAt = (iso: string) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+
+function Rates({ settings, onChange, ratesLoad, onLoadRates }: Props & { ratesLoad: RatesLoad; onLoadRates: () => void }) {
+  const api = settings.ratesApi
+  const loaded = loadedRates(settings)
+  const changed = changedRates(settings)
   return (
     <div className="form-grid">
       <div className="field">
@@ -144,17 +165,71 @@ function Rates({ settings, onChange }: Props) {
         <span className="field-head">
           Курсы ЦБ РФ <Help topic="rates.values" />
         </span>
-        <div className="rates">
-          {(['USD', 'EUR', 'CNY'] as const).map((c) => (
-            <label key={c} className="inline-field">
-              <span className="rate-code">{c}</span>
-              <NumberInput label={RATE_LABELS[c]} value={settings.rates[c]} placeholder="0,0000" onChange={(v) => onChange({ ...settings, rates: { ...settings.rates, [c]: v } })} />
-              <span className="muted small">{RATE_LABELS[c]}</span>
-            </label>
-          ))}
+        <div className="rates-block">
+          <div className="rates">
+            {FOREIGN.map((c) => {
+              const fromApi = loaded?.rates[c] ?? null
+              const isChanged = changed.includes(c)
+              return (
+                <label key={c} className="inline-field">
+                  <span className="rate-code">{c}</span>
+                  <NumberInput
+                    label={RATE_LABELS[c]}
+                    highlight={isChanged}
+                    value={settings.rates[c]}
+                    placeholder="0,0000"
+                    onChange={(v) => onChange({ ...settings, rates: { ...settings.rates, [c]: v } })}
+                  />
+                  {isChanged ? (
+                    <span className="small changed-text" title="Курс изменён вручную. Кнопка «Загрузить курсы» вернёт курс сервиса.">
+                      вручную, сервис: {fromApi === null ? '—' : formatNumber(fromApi)}
+                    </span>
+                  ) : (
+                    <span className="muted small">{RATE_LABELS[c]}</span>
+                  )}
+                </label>
+              )
+            })}
+          </div>
+          <div className="row">
+            <button disabled={ratesLoad.busy} onClick={onLoadRates}>
+              <Icon name={ratesLoad.busy ? 'loader' : 'refresh'} size={16} />
+              Загрузить курсы
+            </button>
+            <span className="muted small">
+              {ratesLoad.busy
+                ? `Загрузка курсов на ${formatDate(settings.reportDate)}…`
+                : loaded
+                  ? `Загружены на ${formatDate(loaded.date)} (${loadedAt(loaded.at)}).`
+                  : `Курсы на ${formatDate(settings.reportDate)} ещё не загружены.`}
+            </span>
+          </div>
         </div>
       </div>
+      {ratesLoad.error && <p className="error">{ratesLoad.error} Проверьте адрес сервиса и интернет или введите курсы вручную.</p>}
       {missingRates(settings.rates).length > 0 && <p className="warning">Не все курсы заполнены: формулы с пустым курсом дадут 0.</p>}
+      <div className="field">
+        <span className="field-head">
+          Адрес сервиса курсов <Help topic="rates.url" />
+        </span>
+        <div className="row">
+          <input value={api.url} placeholder={CBR_URL} onChange={(e) => onChange({ ...settings, ratesApi: { ...api, url: e.target.value } })} />
+          {/* window.open main.ts отдаёт системному браузеру. */}
+          <button
+            className="icon-btn"
+            title={`Курсы ЦБ РФ на ${formatDate(settings.reportDate)} на сайте ЦБ РФ`}
+            aria-label="Открыть курсы на сайте ЦБ РФ"
+            onClick={() => window.open(cbrPageUrl(settings.reportDate), '_blank')}
+          >
+            <Icon name="arrowUpRight" size={16} />
+          </button>
+          {api.url !== CBR_URL && (
+            <button className="link small" onClick={() => onChange({ ...settings, ratesApi: { ...api, url: CBR_URL } })}>
+              Вернуть ЦБ РФ
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

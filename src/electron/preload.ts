@@ -5,6 +5,7 @@ const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('getSettings'),
   saveSettings: (s) => ipcRenderer.invoke('saveSettings', s),
   pickPath: (kind) => ipcRenderer.invoke('pickPath', kind),
+  loadRates: (url, date) => ipcRenderer.invoke('loadRates', url, date),
   runCheck: () => ipcRenderer.invoke('runCheck'),
   applyCheck: (approved) => ipcRenderer.invoke('applyCheck', approved),
   buildReports: () => ipcRenderer.invoke('buildReports'),
