@@ -18,6 +18,10 @@ describe('сверка: значения', () => {
     // Текст и число равны, только если совпадает запись, — как в ключе строки (orderKey).
     expect(sameValue('00123', 123)).toBe(false)
     expect(sameValue('1000', 1000)).toBe(true)
+    // В колонке сумм число, записанное текстом, — то же число.
+    expect(sameValue('1 692 336,11', 1692336.11, true)).toBe(true)
+    expect(sameValue('1 692 336,11', 1692336.11)).toBe(false)
+    expect(sameValue('нет', 0, true)).toBe(false)
   })
 
   it('показ значений', () => {
@@ -25,8 +29,8 @@ describe('сверка: значения', () => {
     expect(showValue(new Date(Date.UTC(2026, 11, 5)))).toBe('05.12.2026')
   })
 
-  it('колонки ключа строки в ОБЩАЯ и ДЗ одни и те же', () => {
-    const key = (L: Layout) => [L.manager, L.number, L.customer, L.currency]
+  it('колонки ключа и сумм в ОБЩАЯ и ДЗ одни и те же', () => {
+    const key = (L: Layout) => [L.manager, L.number, L.customer, L.currency, L.invoice, L.paid, L.debt, L.rub]
     expect(key(DEBT)).toEqual(key(GENERAL))
   })
 })
@@ -48,6 +52,13 @@ describe('сверка: строки', () => {
       { sheet: 0, row: 4, cols: [6, 7] },
       { sheet: 0, row: 2, cols: [1, 2, 3, 4, 5, 6, 7] },
     ])
+  })
+
+  it('сумма, записанная текстом, равна числу только в колонках сумм', () => {
+    const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, 800])
+    // E–G — колонки сумм: текст «1 000,00» — то же число 1000.
+    const manual = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', '1 000,00', '200', '800,00'])
+    expect(compareBooks(app, manual).sheets[0]!.rows).toEqual([])
   })
 
   it('строка только в отчёте приложения; повторные ключи (ИТОГО) связываются по порядку', () => {
