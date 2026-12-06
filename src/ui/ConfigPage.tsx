@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { DEFAULT_LETTERS, SECTION_TITLES } from '../domain/letters'
-import type { Currency, SectionKey, Settings } from '../domain/types'
+import { DEFAULT_LETTERS, SECTION_KEYS, SECTIONS } from '../domain/letters'
+import type { Currency, Settings } from '../domain/types'
 import { CURRENCIES } from '../domain/types'
 import { num } from '../domain/values'
 import { appApi } from './app-api'
@@ -253,8 +253,6 @@ function Rules({ settings, onChange }: Props) {
   )
 }
 
-const SECTIONS: SectionKey[] = ['paid', 'shipDate', 'missing', 'dupes', 'plan', 'pay1C']
-
 function Letters({ settings, onChange }: Props) {
   const l = settings.letters
   const set = (patch: Partial<Settings['letters']>) => onChange({ ...settings, letters: { ...l, ...patch } })
@@ -271,9 +269,9 @@ function Letters({ settings, onChange }: Props) {
         <span>Текст письма</span>
         <textarea rows={7} value={l.body} onChange={(e) => set({ body: e.target.value })} />
       </div>
-      {SECTIONS.map((k) => (
+      {SECTION_KEYS.map((k) => (
         <div className="field stacked" key={k}>
-          <span>Раздел «{SECTION_TITLES[k]}»</span>
+          <span>Раздел «{SECTIONS[k].title}»</span>
           <textarea rows={3} value={l.sections[k]} onChange={(e) => set({ sections: { ...l.sections, [k]: e.target.value } })} />
         </div>
       ))}

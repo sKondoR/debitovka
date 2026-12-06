@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import type { CheckView, SessionState } from '../application/session'
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
 import type { Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
-import type { CheckView, LogLine } from '../electron/api'
+import type { LogLine } from '../electron/api'
 import { appApi, errorText } from './app-api'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
-
-const money = (n: number | null) => (n === null ? '—' : n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
 const PROPOSAL_GROUPS: { kind: Proposal['kind']; title: string }[] = [
   { kind: 'column', title: 'Колонки' },
@@ -23,28 +22,6 @@ const NOTICE_GROUPS: { kinds: Notice['kind'][]; title: string }[] = [
   { kinds: ['repeat', 'repeatUnresolved'], title: 'Повторы в 1С' },
   { kinds: ['remembered', 'emptyNumber'], title: 'Прочее' },
 ]
-
-const WARN_NOTICES = new Set<Notice['kind']>(['dateMissing1C', 'repeatUnresolved', 'dateReplaced', 'duplicate'])
-
-function ProposalText({ p }: { p: Proposal }) {
-  if (p.kind === 'column')
-    return (
-      <>
-        {p.file === 'manager' ? 'Файл менеджера' : 'Выгрузка 1С'}: колонка «{p.from}» → «{p.to}»{p.required && <span className="muted"> (обязательная: без неё менеджер пропускается)</span>}
-      </>
-    )
-  if (p.kind === 'firm')
-    return (
-      <>
-        Заказ {p.number}: «{p.from}» → «{p.to}»
-      </>
-    )
-  return (
-    <>
-      Заказ {p.number}, {p.customer}: {money(p.invoice)} {p.currency}, оплачено в 1С {p.payPct}%
-    </>
-  )
-}
 
 function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: string[]) => void }) {
   const all = props.view.managers.flatMap((m) => m.proposals.map((p) => p.id))
@@ -93,7 +70,8 @@ function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: stri
                       <label className="check">
                         <input type="checkbox" checked={checked.has(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />
                         <span>
-                          <ProposalText p={p} />
+                          {p.text}
+                          {p.kind === 'column' && p.required && <span className="muted"> (обязательная: без неё менеджер пропускается)</span>}
                         </span>
                       </label>
                     </li>
@@ -110,7 +88,7 @@ function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: stri
                 <h3>{g.title}</h3>
                 <ul className="notice-list">
                   {items.map((n, i) => (
-                    <li key={i} className={WARN_NOTICES.has(n.kind) ? 'is-warn' : ''}>
+                    <li key={i} className={n.level === 'warn' ? 'is-warn' : ''}>
                       {n.text}
                     </li>
                   ))}
@@ -204,10 +182,10 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
   const [lines, setLines] = useState<LogLine[]>([])
   const [busy, setBusy] = useState<'check' | 'apply' | 'build' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<CheckView | null>(null)
+  // Состояние этапов ведёт сессия в процессе Electron (application/session.ts): окно только показывает его.
+  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [] })
   const [checkRun, setCheckRun] = useState(0)
-  const [letters, setLetters] = useState<Letter[]>([])
-  const [files, setFiles] = useState<string[]>([])
+  const { check: view, letters, files } = session
 
   useEffect(() => appApi().onLog((l) => setLines((prev) => [...prev, l].slice(-2000))), [])
 
@@ -264,12 +242,9 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
             disabled={busy !== null}
             onClick={async () => {
               if (files.length && !confirm('Новая проверка удалит собранные отчёты ОБЩАЯ и ДЗ. После проверки их нужно собрать заново. Продолжить?')) return
-              const v = await run('check', () => appApi().runCheck())
-              if (v) {
-                // Этап 2 сброшен в процессе Electron: убираем его файлы и письма с экрана.
-                setFiles([])
-                setLetters((prev) => prev.filter((l) => l.stage !== 'B'))
-                setView(v)
+              const next = await run('check', () => appApi().runCheck())
+              if (next) {
+                setSession(next)
                 setCheckRun((n) => n + 1)
               }
             }}
@@ -306,11 +281,8 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
             className="primary"
             disabled={busy !== null}
             onClick={async () => {
-              const res = await run('build', () => appApi().buildReports())
-              if (res) {
-                setFiles(res.files)
-                setLetters((prev) => [...prev.filter((l) => l.stage !== 'B'), ...res.letters])
-              }
+              const next = await run('build', () => appApi().buildReports())
+              if (next) setSession(next)
             }}
           >
             <Icon name={busy === 'build' ? 'loader' : 'table'} size={16} />
@@ -339,11 +311,8 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
           view={view}
           busy={busy !== null}
           onApprove={async (ids) => {
-            const res = await run('apply', () => appApi().applyCheck(ids))
-            if (res) {
-              setView(null)
-              setLetters((prev) => [...prev.filter((l) => l.stage !== 'A'), ...res])
-            }
+            const next = await run('apply', () => appApi().applyCheck(ids))
+            if (next) setSession(next)
           }}
         />
       )}

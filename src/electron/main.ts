@@ -1,13 +1,12 @@
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
-import type { Prepared } from '../application/stages'
-import { applyCheck, buildReports, resetReports, runCheck, runDir } from '../application/stages'
-import type { Letter } from '../domain/letters'
-import type { Mapping, Settings } from '../domain/types'
+import { createSession } from '../application/session'
+import { resultsFolder } from '../application/stages'
+import type { Settings } from '../domain/types'
 import { openOutlookDraft } from '../infra/outlook'
 import { settingsStore } from '../infra/settings-store'
-import type { CheckView, LogLine } from './api'
+import type { LogLine } from './api'
 
 // Русская локаль Chromium: поле даты показывает «05.12.2026», а не «12/05/2026».
 app.commandLine.appendSwitch('lang', 'ru')
@@ -16,8 +15,6 @@ async function main() {
   await app.whenReady()
   const store = settingsStore(join(app.getPath('userData'), 'settings.json'))
   let settings = await store.load()
-  let prepared: Prepared[] = []
-  const letters = new Map<string, Letter>()
 
   const win = new BrowserWindow({
     width: 1400,
@@ -37,10 +34,10 @@ async function main() {
     const line: LogLine = { ts: new Date().toISOString(), level, text }
     win.webContents.send('log', line)
     if (!settings.paths.resultsDir) return
-    const dir = runDir(settings)
+    const folder = resultsFolder(settings)
     const stamp = new Date().toLocaleString('ru-RU')
-    void mkdir(dir, { recursive: true })
-      .then(() => appendFile(join(dir, 'лог.txt'), `${stamp} [${level}] ${text}\r\n`, 'utf8'))
+    void mkdir(folder.dir, { recursive: true })
+      .then(() => appendFile(folder.log, `${stamp} [${level}] ${text}\r\n`, 'utf8'))
       .catch(() => {})
   }
   /** Ошибку сценария — в лог и дальше в окно: окно покажет её у кнопки. */
@@ -55,12 +52,17 @@ async function main() {
       }
     }
 
+  const saveSettings = async (s: Settings) => {
+    settings = s
+    await store.save(s)
+  }
+  const session = createSession({ get: () => settings, save: saveSettings }, log)
+
   ipcMain.handle('getSettings', () => settings)
   ipcMain.handle(
     'saveSettings',
     guarded(async (s: Settings) => {
-      settings = s
-      await store.save(s)
+      await saveSettings(s)
       return settings
     }),
   )
@@ -68,57 +70,13 @@ async function main() {
     const res = await dialog.showOpenDialog(win, kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
-  ipcMain.handle(
-    'runCheck',
-    guarded(async (): Promise<CheckView> => {
-      const next = await runCheck(settings, log)
-      // Новая проверка сбрасывает этап 2: отчёты и письма о дате оплаты строятся заново.
-      // Сброс — после удачной проверки: при ошибке проверки отчёты остаются.
-      await resetReports(settings, log)
-      for (const [k, l] of letters) if (l.stage === 'B') letters.delete(k)
-      prepared = next
-      return {
-        managers: prepared.map((p) => ({
-          managerId: p.manager.id,
-          managerName: p.check.managerName,
-          proposals: p.check.proposals,
-          notices: p.check.notices,
-          missingCount: p.check.missing.length,
-          greyCount: p.check.grey.length,
-        })),
-      }
-    }),
-  )
-  ipcMain.handle(
-    'applyCheck',
-    guarded(async (approved: string[]) => {
-      if (prepared.length === 0) throw new Error('Сначала нажмите «Проверить файлы менеджеров».')
-      const res = await applyCheck(prepared, new Set(approved), settings, log)
-      prepared = []
-      for (const [k, l] of letters) if (l.stage === 'A') letters.delete(k)
-      for (const l of res.letters) letters.set(l.id, l)
-      if (settings.rules.rememberMappings && res.remember.length) {
-        const known = (m: Mapping) => settings.mappings.some((x) => x.kind === m.kind && x.from === m.from && x.to === m.to)
-        settings = { ...settings, mappings: [...settings.mappings, ...res.remember.filter((m) => !known(m))] }
-        await store.save(settings)
-        log('info', `Запомнено сопоставлений: ${res.remember.length}.`)
-      }
-      return res.letters
-    }),
-  )
-  ipcMain.handle(
-    'buildReports',
-    guarded(async () => {
-      const res = await buildReports(settings, log)
-      for (const [k, l] of letters) if (l.stage === 'B') letters.delete(k)
-      for (const l of res.letters) letters.set(l.id, l)
-      return res
-    }),
-  )
+  ipcMain.handle('runCheck', guarded(session.check))
+  ipcMain.handle('applyCheck', guarded(session.approve))
+  ipcMain.handle('buildReports', guarded(session.build))
   ipcMain.handle(
     'openLetter',
     guarded(async (id: string) => {
-      const l = letters.get(id)
+      const l = session.letter(id)
       if (!l) throw new Error('Письмо не найдено: повторите этап.')
       try {
         await openOutlookDraft({ to: l.email, subject: l.subject, html: l.html })
