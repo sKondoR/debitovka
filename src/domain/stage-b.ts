@@ -4,8 +4,8 @@ import type { SectionRows } from './letters'
 import type { Block, PlannedRow, ReportRow } from './report'
 import { DEBT, GENERAL, planCustomers, planSheet } from './report'
 import type { ManagerRow, ManagerTable } from './rows'
-import { byLastName } from './settings'
-import type { Diagnostic, IsoDate, Manager } from './types'
+import { byLastName, missingRates } from './settings'
+import type { Diagnostic, IsoDate, Manager, Rates } from './types'
 import { managerFullName } from './types'
 import { formatDate, formatMoney } from './values'
 
@@ -22,10 +22,13 @@ export function findCopies(managers: Manager[], folder: Folder): { found: { mana
   for (const manager of byLastName(managers)) {
     const f = matchFile(folder, manager.lastName, `${managerFullName(manager)}, исправленная копия`)
     if (f.ok) found.push({ manager, file: f.name })
-    else diagnostics.push({ level: 'warn', text: `${f.error} Менеджер не попадёт в отчёты.` })
+    else diagnostics.push({ level: f.level, text: `${f.error} Менеджер не попадёт в отчёты.` })
   }
   return { found, diagnostics }
 }
+
+/** Курсы перед сборкой отчётов: пустой курс — предупреждение. */
+export const ratesLog = (rates: Rates): Diagnostic[] => missingRates(rates).map((c) => ({ level: 'warn', text: `Курс ${c} не задан: формулы с ним дадут 0.` }))
 
 /** Таблица исправленной копии → заказы для отчётов. Нет обязательных колонок — менеджер пропущен; похожие названия — предупреждение. */
 export function copyFromTable(manager: Manager, table: ManagerTable): { copy: ManagerCopy | null; diagnostics: Diagnostic[] } {

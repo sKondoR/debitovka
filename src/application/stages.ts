@@ -2,16 +2,16 @@ import { mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
-import type { Letter } from '../domain/letters'
 import { resultNames } from '../domain/files'
-import { renderLetter } from '../domain/letters'
+import type { Letter } from '../domain/letters'
+import { hasSections, renderLetter } from '../domain/letters'
 import { DEBT, GENERAL } from '../domain/report'
 import type { ManagerTable } from '../domain/rows'
 import { managerTable, oneCTable } from '../domain/rows'
-import { mappingMemory, missingRates } from '../domain/settings'
-import { checkLog, greyLog, pairFiles } from '../domain/stage-a'
+import { mappingMemory } from '../domain/settings'
+import { greyLog, pairFiles, reviewCheck } from '../domain/stage-a'
 import type { ManagerCopy } from '../domain/stage-b'
-import { copyFromTable, findCopies, planStageB } from '../domain/stage-b'
+import { copyFromTable, findCopies, planStageB, ratesLog } from '../domain/stage-b'
 import type { Diagnostic, LogLevel, Manager, Mapping, Settings } from '../domain/types'
 import { managerFullName } from '../domain/types'
 import { formatDate } from '../domain/values'
@@ -83,8 +83,9 @@ export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
       const mt = managerTable(await readSheet(managerPath), memory)
       const ct = oneCTable(await readSheet(join(s.paths.oneCDir, files.oneCFile)), memory, s.rules.greyFont)
       const check = checkManager({ manager, managerTable: mt, oneCTable: ct, kopeckThreshold: s.rules.kopeckThreshold, memory })
-      logAll(log, checkLog(check, files))
-      if (!check.errors.length) out.push({ manager, managerFile: { path: managerPath, name: files.managerFile }, table: mt, check })
+      const review = reviewCheck(check, files)
+      logAll(log, review.diagnostics)
+      if (review.ok) out.push({ manager, managerFile: { path: managerPath, name: files.managerFile }, table: mt, check })
     } catch (err) {
       log('error', `${managerFullName(manager)}: не удалось прочитать файлы: ${(err as Error).message}`)
     }
@@ -117,7 +118,7 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
     for (const line of edit.log) log('info', line)
     remember.push(...edit.remember)
     log('done', `${name}: копия сохранена — удалено строк ${edit.deleteRows.length}, исправлено ячеек ${edit.cells.length}.`)
-    if (Object.keys(edit.sections).length) letters.push(renderLetter(s.letters, { stage: 'A', manager: p.manager, reportDate: s.reportDate, sections: edit.sections }))
+    if (hasSections(edit.sections)) letters.push(renderLetter(s.letters, { stage: 'A', manager: p.manager, reportDate: s.reportDate, sections: edit.sections }))
   }
 
   logAll(log, greyLog(prepared.map((p) => p.check)))
@@ -158,7 +159,7 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
     if (!p) throw new Error(`Не указан ${what} (вкладка «Конфиг»).`)
     if (!(await isFile(p))) throw new Error(`Не найден ${what}: ${p}`)
   }
-  for (const c of missingRates(s.rates)) log('warn', `Курс ${c} не задан: формулы с ним дадут 0.`)
+  logAll(log, ratesLog(s.rates))
   log('info', `Сборка отчётов на ${formatDate(s.reportDate)} из ${folder.copies}.`)
 
   const { found, diagnostics } = findCopies(s.managers, await readFolder(folder.copies))

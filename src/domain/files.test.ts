@@ -19,14 +19,15 @@ describe('поиск файлов по фамилии', () => {
     expect(workbooks(['Иванов.xlsx', '~$Иванов.xlsx', 'Иванов.XLSX', 'Иванов.xls', 'лог.txt'])).toEqual(['Иванов.xlsx', 'Иванов.XLSX'])
   })
 
-  it('один файл — найден; нет файла или несколько — ошибка', () => {
+  it('один файл — найден; нет файла — предупреждение, несколько — ошибка', () => {
     expect(matchFile({ dir: 'D', names: ['Иванов ДЗ.xlsx', 'Петров ДЗ.xlsx'] }, 'Иванов', 'Иванов Иван, файл менеджера')).toEqual({ ok: true, name: 'Иванов ДЗ.xlsx' })
     expect(matchFile({ dir: 'D', names: [] }, 'Иванов', 'Иванов Иван, файл менеджера')).toEqual({
       ok: false,
+      level: 'warn',
       error: 'Иванов Иван, файл менеджера: нет файла, имя которого начинается с «Иванов», в папке D.',
     })
     const many = matchFile({ dir: 'D', names: ['Иванов 1.xlsx', 'Иванов 2.xlsx'] }, 'Иванов', 'x')
-    expect(many.ok).toBe(false)
+    expect(many).toMatchObject({ ok: false, level: 'error' })
     expect(!many.ok && many.error).toContain('несколько файлов на фамилию «Иванов» (Иванов 1.xlsx, Иванов 2.xlsx)')
   })
 

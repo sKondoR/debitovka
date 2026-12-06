@@ -95,6 +95,35 @@ describe('этап A', () => {
     expect(no.log[0]).toContain('оставлено по решению клиента')
   })
 
+  it('порог копеек: долг на пороге — в письмо, меньше — нет; сумма повтора на пороге — не совпадает', () => {
+    const c = run([], [crow(2, 'Б-1', { shipPct: 100, payPct: 50, debt: 1 }), crow(3, 'Б-2', { shipPct: 100, payPct: 50, debt: 0.99 })])
+    expect(c.missing.map((r) => r.number)).toEqual(['Б-1'])
+
+    const edge = run([mrow(2, 'А-1', { invoice: 500 })], [crow(2, 'А-1', { sum: 499 }), crow(3, 'А-1', { sum: 501 })])
+    expect(edge.notices.map((n) => n.kind)).toContain('repeatUnresolved')
+    const near = run([mrow(2, 'А-1', { invoice: 500 })], [crow(2, 'А-1', { sum: 499.01 }), crow(3, 'А-1', { sum: 501 })])
+    expect(near.notices.map((n) => n.kind)).toContain('repeat')
+  })
+
+  it('одобренная колонка файла менеджера — в шапку копии и в память; колонка 1С — только в память', () => {
+    const headers = ['№ заказа', 'Заказчик', 'Валюта', 'Сумма счёта итого', 'Сумма оплаты', 'Дата последней реализации', 'Дата оплаты (план)']
+    const mh = matchHeaders(headers, MANAGER_COLUMNS, [])
+    const c = checkManager({
+      manager,
+      managerTable: { headerRow: 1, headers: mh, rows: [] },
+      oneCTable: { headerRow: 1, headers: matchHeaders(ONEC_HEADERS.map((h) => (h === 'Долг клиента' ? 'Долг клиента итого' : h)), ONEC_COLUMNS, []), rows: [] },
+      kopeckThreshold: 1,
+      memory: [],
+    })
+    const edit = planEdit(c, new Set(c.proposals.map((p) => p.id)), mh)
+    expect(edit.skip).toBeNull()
+    expect(edit.headers).toEqual([{ index: 3, to: 'Сумма счета' }])
+    expect(edit.remember).toEqual([
+      { kind: 'column', from: 'Сумма счёта итого', to: 'Сумма счета' },
+      { kind: 'column', from: 'Долг клиента итого', to: 'Долг клиента' },
+    ])
+  })
+
   it('дубли номеров — предупреждение и раздел письма', () => {
     const c = run([mrow(2, 'А-1'), mrow(3, 'а-1')], [])
     expect(c.dupes).toEqual([{ number: 'А-1', customer: 'Альфа, ООО', count: 2 }])

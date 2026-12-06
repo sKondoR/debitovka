@@ -1,12 +1,15 @@
 import type { IsoDate, Manager } from './types'
 import { formatDate } from './values'
 
-/** Фамилия для сравнения: без регистра и пробелов по краям, ё → е. */
-export const surnameKey = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е')
+/** Без регистра, ё → е: так сравниваются фамилии и имена файлов. */
+const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
+
+/** Фамилия для сравнения: без пробелов по краям. */
+const surnameKey = (s: string) => fold(s.trim())
 
 /** Имя начинается с фамилии и дальше пробел, «_», «-», «.» или конец: «Иванов ДЗ 01.12.xlsx». */
 export function startsWithSurname(fileName: string, surname: string) {
-  const name = fileName.toLowerCase().replace(/ё/g, 'е')
+  const name = fold(fileName)
   const key = surnameKey(surname)
   return key !== '' && name.startsWith(key) && /^([\s._-]|$)/.test(name.slice(key.length))
 }
@@ -20,13 +23,14 @@ export interface Folder {
   names: string[]
 }
 
-export type FileMatch = { ok: true; name: string } | { ok: false; error: string }
+/** Нет файла — предупреждение, несколько файлов — ошибка (docs/SPEC.md, 5.1). */
+export type FileMatch = { ok: true; name: string } | { ok: false; level: 'warn' | 'error'; error: string }
 
 /** Файл менеджера в папке по фамилии (docs/SPEC.md, 5.1). Дата в имени не проверяется. */
 export function matchFile(folder: Folder, surname: string, what: string): FileMatch {
   const found = folder.names.filter((n) => startsWithSurname(n, surname))
-  if (found.length === 0) return { ok: false, error: `${what}: нет файла, имя которого начинается с «${surname}», в папке ${folder.dir}.` }
-  if (found.length > 1) return { ok: false, error: `${what}: несколько файлов на фамилию «${surname}» (${found.join(', ')}). Оставьте в папке один.` }
+  if (found.length === 0) return { ok: false, level: 'warn', error: `${what}: нет файла, имя которого начинается с «${surname}», в папке ${folder.dir}.` }
+  if (found.length > 1) return { ok: false, level: 'error', error: `${what}: несколько файлов на фамилию «${surname}» (${found.join(', ')}). Оставьте в папке один.` }
   return { ok: true, name: found[0]! }
 }
 

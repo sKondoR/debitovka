@@ -18,8 +18,9 @@ export interface ManagerFiles {
  */
 export function pairFiles(managers: Manager[], folders: { managers: Folder; oneC: Folder }): { pairs: ManagerFiles[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = []
-  for (const n of orphanFiles(folders.managers.names, managers)) diagnostics.push({ level: 'warn', text: `Файл «${n}» в папке менеджеров: нет карточки менеджера с такой фамилией.` })
-  for (const n of orphanFiles(folders.oneC.names, managers)) diagnostics.push({ level: 'warn', text: `Файл «${n}» в папке 1С: нет карточки менеджера с такой фамилией.` })
+  for (const [where, folder] of [['менеджеров', folders.managers], ['1С', folders.oneC]] as const) {
+    for (const n of orphanFiles(folder.names, managers)) diagnostics.push({ level: 'warn', text: `Файл «${n}» в папке ${where}: нет карточки менеджера с такой фамилией.` })
+  }
 
   const pairs: ManagerFiles[] = []
   for (const manager of byLastName(managers)) {
@@ -27,19 +28,22 @@ export function pairFiles(managers: Manager[], folders: { managers: Folder; oneC
     const mf = matchFile(folders.managers, manager.lastName, `${name}, файл менеджера`)
     const cf = matchFile(folders.oneC, manager.lastName, `${name}, выгрузка 1С`)
     if (mf.ok && cf.ok) pairs.push({ manager, managerFile: mf.name, oneCFile: cf.name })
-    else for (const r of [mf, cf]) if (!r.ok) diagnostics.push({ level: 'warn', text: `${r.error} Менеджер пропущен.` })
+    else for (const r of [mf, cf]) if (!r.ok) diagnostics.push({ level: r.level, text: `${r.error} Менеджер пропущен.` })
   }
   return { pairs, diagnostics }
 }
 
-/** Сообщения лога о проверке менеджера. Есть ошибки — менеджер пропущен, остальное не сообщается. */
-export function checkLog(check: ManagerCheck, files: ManagerFiles): Diagnostic[] {
+/** Итог проверки менеджера: идёт ли он на экран одобрения и что сообщить в лог. Есть ошибки — менеджер пропущен. */
+export function reviewCheck(check: ManagerCheck, files: ManagerFiles): { ok: boolean; diagnostics: Diagnostic[] } {
   const name = check.managerName
-  if (check.errors.length) return check.errors.map((e) => ({ level: 'error', text: `${name}: ${e} Менеджер пропущен.` }))
-  return [
-    ...check.notices.map((n) => ({ level: n.level, text: `${name}: ${n.text}` })),
-    { level: 'info', text: `${name}: ${files.managerFile} + ${files.oneCFile} — предложений ${check.proposals.length}, не включено заказов ${check.missing.length}.` },
-  ]
+  if (check.errors.length) return { ok: false, diagnostics: check.errors.map((e) => ({ level: 'error', text: `${name}: ${e} Менеджер пропущен.` })) }
+  return {
+    ok: true,
+    diagnostics: [
+      ...check.notices.map((n) => ({ level: n.level, text: `${name}: ${n.text}` })),
+      { level: 'info', text: `${name}: ${files.managerFile} + ${files.oneCFile} — предложений ${check.proposals.length}, не включено заказов ${check.missing.length}.` },
+    ],
+  }
 }
 
 /** Отчёт о серых строках 1С: они пропущены во всех задачах. Строка, которая есть в файле менеджера, — предупреждение. */

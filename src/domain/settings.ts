@@ -1,5 +1,5 @@
 import { DEFAULT_LETTERS } from './letters'
-import type { Currency, IsoDate, Mapping, Rates, Settings } from './types'
+import type { IsoDate, Mapping, Rates, Settings } from './types'
 import { FOREIGN } from './types'
 
 export const todayIso = (): IsoDate => {
@@ -61,7 +61,7 @@ export const mappingMemory = (s: Settings): Mapping[] => (s.rules.rememberMappin
 export const toRemember = (s: Settings, approved: Mapping[]): Mapping[] => (s.rules.rememberMappings ? newMappings(s.mappings, approved) : [])
 
 /** Валюты без курса на дату отчёта: формулы с ними дадут 0. */
-export const missingRates = (rates: Rates): Exclude<Currency, 'RUB'>[] => FOREIGN.filter((c) => rates[c] === null)
+export const missingRates = (rates: Rates) => FOREIGN.filter((c) => rates[c] === null)
 
 /** Код цвета из 6 знаков, «#» в начале можно: «A0A0A4». */
 export const isHexColor = (s: string) => /^#?[0-9a-f]{6}$/i.test(s)

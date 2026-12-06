@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LETTERS, renderLetter } from './letters'
+import { DEFAULT_LETTERS, hasSections, renderLetter } from './letters'
 import { manager } from './test-fixtures'
 
 describe('письма', () => {
@@ -17,6 +17,12 @@ describe('письма', () => {
     const l = renderLetter(DEFAULT_LETTERS, { stage: 'A', manager, reportDate: '2026-12-05', sections: { dupes: [['А-1', 'ООО "<Альфа>"', '2']] } })
     expect(l.html).toContain('ООО &quot;&lt;Альфа&gt;&quot;')
     expect(l.text).toContain('А-1 | ООО "<Альфа>" | 2')
+  })
+
+  it('письмо нужно, только если в разделах есть строки', () => {
+    expect(hasSections({})).toBe(false)
+    expect(hasSections({ paid: [] })).toBe(false)
+    expect(hasSections({ paid: [], dupes: [['А-1', 'Альфа', '2']] })).toBe(true)
   })
 
   it('неизвестная подстановка остаётся как есть', () => {

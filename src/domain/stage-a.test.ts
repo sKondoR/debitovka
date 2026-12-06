@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ManagerCheck } from './check'
-import { checkLog, greyLog, pairFiles } from './stage-a'
+import { greyLog, pairFiles, reviewCheck } from './stage-a'
 import { manager } from './test-fixtures'
 
 const petrov = { ...manager, id: 'm2', lastName: 'Петров', firstName: 'Пётр' }
@@ -36,7 +36,7 @@ describe('этап A: файлы', () => {
   it('нет файла в любой из папок — менеджер пропущен, обе причины в логе', () => {
     const r = pairFiles([manager], { managers: { dir: 'M', names: [] }, oneC: { dir: 'C', names: ['Иванов 1.xlsx', 'Иванов 2.xlsx'] } })
     expect(r.pairs).toEqual([])
-    expect(r.diagnostics.map((d) => d.level)).toEqual(['warn', 'warn'])
+    expect(r.diagnostics.map((d) => d.level)).toEqual(['warn', 'error'])
     expect(r.diagnostics[0]!.text).toMatch(/^Иванов Иван, файл менеджера: нет файла.*Менеджер пропущен\.$/)
     expect(r.diagnostics[1]!.text).toMatch(/^Иванов Иван, выгрузка 1С: несколько файлов.*Менеджер пропущен\.$/)
   })
@@ -52,13 +52,15 @@ describe('этап A: лог', () => {
   const files = { manager, managerFile: 'Иванов ДЗ.xlsx', oneCFile: 'Иванов 1С.xlsx' }
 
   it('ошибки — менеджер пропущен, уведомления не выводятся', () => {
-    const log = checkLog(check({ errors: ['В выгрузке 1С нет колонки «Номер».'], notices: [{ kind: 'duplicate', level: 'warn', text: 'x' }] }), files)
-    expect(log).toEqual([{ level: 'error', text: 'Иванов Иван: В выгрузке 1С нет колонки «Номер». Менеджер пропущен.' }])
+    const r = reviewCheck(check({ errors: ['В выгрузке 1С нет колонки «Номер».'], notices: [{ kind: 'duplicate', level: 'warn', text: 'x' }] }), files)
+    expect(r.ok).toBe(false)
+    expect(r.diagnostics).toEqual([{ level: 'error', text: 'Иванов Иван: В выгрузке 1С нет колонки «Номер». Менеджер пропущен.' }])
   })
 
   it('уведомления с их уровнем и итог по менеджеру', () => {
-    const log = checkLog(check({ notices: [{ kind: 'dateReplaced', level: 'warn', text: 'Заказ А-1: дата заменена.' }] }), files)
-    expect(log).toEqual([
+    const r = reviewCheck(check({ notices: [{ kind: 'dateReplaced', level: 'warn', text: 'Заказ А-1: дата заменена.' }] }), files)
+    expect(r.ok).toBe(true)
+    expect(r.diagnostics).toEqual([
       { level: 'warn', text: 'Иванов Иван: Заказ А-1: дата заменена.' },
       { level: 'info', text: 'Иванов Иван: Иванов ДЗ.xlsx + Иванов 1С.xlsx — предложений 0, не включено заказов 0.' },
     ])

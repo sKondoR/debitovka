@@ -49,6 +49,9 @@ export const SECTION_KEYS = Object.keys(SECTIONS) as SectionKey[]
 /** Строки таблиц разделов письма: по строке текста на заказ, в порядке колонок раздела. */
 export type SectionRows = Partial<Record<SectionKey, string[][]>>
 
+/** В разделах есть хоть одна строка: только тогда менеджеру готовится письмо. */
+export const hasSections = (sections: SectionRows) => SECTION_KEYS.some((k) => sections[k]?.length)
+
 export const DEFAULT_LETTERS: LetterTemplates = {
   subject: 'Дебиторка на {дата_отчёта}: вопросы по вашему файлу',
   body: 'Здравствуйте, {менеджер}!\n\nПри сверке вашего файла дебиторки на {дата_отчёта} с 1С нашлись вопросы.\n\n{разделы}\n\nСпасибо!',

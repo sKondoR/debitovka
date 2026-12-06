@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MANAGER_COLUMNS, matchHeaders } from './columns'
-import { copyFromTable, findCopies, planStageB } from './stage-b'
+import { copyFromTable, findCopies, planStageB, ratesLog } from './stage-b'
 import { manager, MANAGER_HEADERS, mrow } from './test-fixtures'
 
 describe('этап B: копии', () => {
@@ -11,6 +11,17 @@ describe('этап B: копии', () => {
     expect(r.found).toEqual([{ manager: petrov, file: 'Петров ДЗ.xlsx' }])
     expect(r.diagnostics).toEqual([{ level: 'warn', text: expect.stringContaining('Иванов Иван, исправленная копия: нет файла') as string }])
     expect(r.diagnostics[0]!.text).toMatch(/Менеджер не попадёт в отчёты\.$/)
+  })
+
+  it('несколько копий на фамилию — ошибка', () => {
+    const r = findCopies([manager], { dir: 'out', names: ['Иванов 1.xlsx', 'Иванов 2.xlsx'] })
+    expect(r.found).toEqual([])
+    expect(r.diagnostics.map((d) => d.level)).toEqual(['error'])
+  })
+
+  it('пустой курс — предупреждение', () => {
+    expect(ratesLog({ USD: 80, EUR: null, CNY: 11 })).toEqual([{ level: 'warn', text: 'Курс EUR не задан: формулы с ним дадут 0.' }])
+    expect(ratesLog({ USD: 80, EUR: 90, CNY: 11 })).toEqual([])
   })
 
   it('копия без обязательных колонок — менеджер пропущен', () => {
