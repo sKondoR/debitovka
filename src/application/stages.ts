@@ -24,11 +24,11 @@ const logAll = (log: Log, list: Diagnostic[]) => {
   for (const d of list) log(d.level, d.text)
 }
 
-/** Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — копии, отчёты ОБЩАЯ и ДЗ, лог. */
+/** Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — копии, отчёты ОБЩАЯ и ДЗ, сверка, лог. */
 export function resultsFolder(s: Settings) {
   const n = resultNames(s.reportDate)
   const dir = join(s.paths.resultsDir, n.dir)
-  return { dir, copies: join(dir, n.copies), general: join(dir, n.general), debt: join(dir, n.debt), log: join(dir, n.log) }
+  return { dir, copies: join(dir, n.copies), general: join(dir, n.general), debt: join(dir, n.debt), compare: join(dir, n.compare), log: join(dir, n.log) }
 }
 
 async function isDir(p: string) {
@@ -39,7 +39,7 @@ async function isDir(p: string) {
   }
 }
 
-async function isFile(p: string) {
+export async function isFile(p: string) {
   try {
     return (await stat(p)).isFile()
   } catch {

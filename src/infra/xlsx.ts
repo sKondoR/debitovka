@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs'
 import type { ManagerEdit } from '../domain/check'
+import type { Mark } from '../domain/compare'
 import type { Cell, Layout, PlannedRow } from '../domain/report'
-import type { CellValue, Currency, GridRow, IsoDate, Rates } from '../domain/types'
+import type { BookCell, BookSheet, CellValue, Currency, GridRow, IsoDate, Rates } from '../domain/types'
 import { excelDate, formatDate } from '../domain/values'
 
 const MONEY = '#,##0.00'
@@ -47,6 +48,43 @@ export async function readSheet(path: string): Promise<GridRow[]> {
     rows.push({ row: r, cells, fontArgb })
   }
   return rows
+}
+
+/** Все листы книги для сверки: значения и формулы с результатом, который сохранил Excel. */
+export async function readBook(path: string): Promise<BookSheet[]> {
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.readFile(path)
+  return wb.worksheets.map((ws) => {
+    const cells: BookCell[][] = []
+    ws.eachRow({ includeEmpty: false }, (row, r) => {
+      const line: BookCell[] = []
+      row.eachCell({ includeEmpty: false }, (cell, c) => {
+        // Ячейки внутри объединения повторяют значение главной: сверяется только главная.
+        if (cell.type === ExcelJS.ValueType.Merge) return
+        line[c - 1] = cell.type === ExcelJS.ValueType.Formula ? { formula: cell.formula, result: cell.result === undefined ? undefined : plain(cell.result as ExcelJS.CellValue) } : plain(cell.value)
+      })
+      cells[r - 1] = line
+    })
+    return { name: ws.name, cells }
+  })
+}
+
+/** Копия книги с красным фоном в отмеченных ячейках. Остальное оформление и формулы не меняются. */
+export async function writeMarked(src: string, dest: string, marks: Mark[]) {
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.readFile(src)
+  for (const m of marks) {
+    const ws = wb.worksheets[m.sheet]
+    if (!ws) continue
+    for (const c of m.cols) {
+      const cell = ws.getRow(m.row).getCell(c)
+      // Новый объект стиля: ячейки из файла могут делить один стиль, иначе покрасятся соседние.
+      cell.style = { ...cell.style, fill: DIFF }
+    }
+  }
+  // Отчёт приложения хранит формулы без результатов: Excel посчитает их при открытии.
+  wb.calcProperties.fullCalcOnLoad = true
+  await wb.xlsx.writeFile(dest)
 }
 
 const REF = /(?<![A-Za-z0-9_.!'])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g
@@ -138,6 +176,8 @@ const PLAN_WARN = solid(argb('FFC7CE'))
 const MANUAL = solid(argb('FFEB9C'))
 const RED = argb('FF0000')
 const DARK_RED = argb('C00000')
+/** Различие при сверке с ручным отчётом. */
+const DIFF = solid(argb('FF0000'))
 
 const colNum = (letter: string) => [...letter].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
 const colRange = (from: string, to: string) => {

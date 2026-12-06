@@ -3,18 +3,20 @@ import { newMappings } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import { appApi, errorText } from './app-api'
+import { ComparePage } from './ComparePage'
 import { ConfigPage } from './ConfigPage'
 import { Icon, type IconName } from './Icon'
 import { ManagersPage } from './ManagersPage'
 import { Slots } from './slots'
 import { TasksPage } from './TasksPage'
 
-type Page = 'managers' | 'config' | 'tasks'
+type Page = 'managers' | 'config' | 'tasks' | 'compare'
 
 const PAGES: { key: Page; label: string; icon: IconName }[] = [
   { key: 'managers', label: 'Менеджеры', icon: 'users' },
   { key: 'config', label: 'Конфиг', icon: 'settings' },
   { key: 'tasks', label: 'Задачи и логи', icon: 'play' },
+  { key: 'compare', label: 'Сверка', icon: 'search' },
 ]
 
 export function App() {
@@ -103,6 +105,8 @@ export function App() {
             {settings && page === 'config' && <ConfigPage settings={settings} onChange={change} />}
             {/* Задачи не размонтируются: результат проверки и лог живут, пока открыто окно. */}
             {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} onRemembered={addRemembered} />}
+            {/* Сверка тоже не размонтируется: выбранные файлы и итог остаются при переходе по разделам. */}
+            {settings && <ComparePage settings={settings} hidden={page !== 'compare'} />}
           </main>
         </Slots>
       </div>

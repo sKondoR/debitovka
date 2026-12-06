@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { evaluateBook, isFormula } from '../domain/formula'
 import { defaultSettings } from '../domain/settings'
 import type { LogLevel, Settings } from '../domain/types'
+import { readBook } from '../infra/xlsx'
 import { createSession } from './session'
 import { resultsFolder } from './stages'
 
@@ -153,6 +155,57 @@ describe('сессия этапов на синтетических файлах
       })
     }
     expect(leftovers).toEqual([])
+  })
+
+  it('сверка с ручным отчётом: различие в ячейке, строки без пары, красные копии', async () => {
+    const folder = resultsFolder(s)
+    // «Ручной» ОБЩАЯ: другой комментарий у ИТЦБ-000001 и другой номер вместо ИТЦБ-000003.
+    const manualPath = join(s.paths.resultsDir, 'ОБЩАЯ вручную.xlsx')
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.readFile(folder.general)
+    wb.worksheets[0]!.getCell('K2').value = 'другой коммент'
+    wb.worksheets[0]!.getCell('B3').value = 'ИТЦБ-999999'
+    await wb.xlsx.writeFile(manualPath)
+
+    await expect(session.compare({ general: '', debt: '' }, false)).rejects.toThrow(/Выберите хотя бы один/)
+    const view = await session.compare({ general: manualPath, debt: '' }, true)
+    const [first, second] = view.reports[0]!.result.sheets
+    expect(first!.rows.map((r) => [r.appRow, r.manualRow, r.cells.map((c) => c.col)])).toEqual([
+      [2, 2, [11]],
+      [3, null, []],
+      [null, 3, []],
+    ])
+    expect(first!.rows[0]!.cells[0]).toEqual({ col: 11, app: 'коммент 1', manual: 'другой коммент' })
+    // Формулы отчёта приложения записаны без результатов: сверка посчитала их сама, суммы совпали.
+    expect(second!.rows).toEqual([])
+    expect(lines.some(([l, t]) => l === 'warn' && t === 'Сверка ОБЩАЯ: различий в ячейках 1, строк только у приложения 1, только в вашем файле 1.')).toBe(true)
+
+    expect(view.files).toEqual([join(folder.compare, 'приложение — ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(folder.compare, 'вручную — ОБЩАЯ вручную.xlsx')])
+    const fill = async (path: string, ref: string) => {
+      const book = new ExcelJS.Workbook()
+      await book.xlsx.readFile(path)
+      return (book.worksheets[0]!.getCell(ref).fill as ExcelJS.FillPattern | undefined)?.fgColor?.argb
+    }
+    expect(await fill(view.files[0]!, 'K2')).toBe('FFFF0000')
+    expect(await fill(view.files[0]!, 'B3')).toBe('FFFF0000')
+    expect(await fill(view.files[0]!, 'E2')).not.toBe('FFFF0000')
+    expect(await fill(view.files[1]!, 'K2')).toBe('FFFF0000')
+
+    // Все формулы обоих отчётов приложения сверка умеет вычислить: иначе одинаковая ошибка спрятала бы различие.
+    for (const path of [folder.general, folder.debt]) {
+      const book = await readBook(path)
+      const values = evaluateBook(book)
+      const failed: string[] = []
+      book.forEach((sheet, si) =>
+        sheet.cells.forEach((row, ri) =>
+          row.forEach((cell, ci) => {
+            const v = values[si]![ri]![ci]
+            if (isFormula(cell) && typeof v !== 'number') failed.push(`${sheet.name}!R${ri + 1}C${ci + 1} ${cell.formula} → ${String(v)}`)
+          }),
+        ),
+      )
+      expect(failed).toEqual([])
+    }
   })
 
   it('новая проверка сбрасывает этап B: отчёты, файлы и письма о дате оплаты', async () => {

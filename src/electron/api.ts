@@ -1,3 +1,4 @@
+import type { CompareView, ManualReports } from '../application/compare'
 import type { SessionState } from '../application/session'
 import type { LogLevel, Settings } from '../domain/types'
 
@@ -15,6 +16,7 @@ export interface AppApi {
   runCheck(): Promise<SessionState>
   applyCheck(approved: string[]): Promise<SessionState>
   buildReports(): Promise<SessionState>
+  compareReports(manual: ManualReports, mark: boolean): Promise<CompareView>
   openLetter(id: string): Promise<'outlook' | 'clipboard'>
   openPath(path: string): Promise<void>
   onLog(cb: (line: LogLine) => void): () => void

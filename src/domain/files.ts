@@ -50,8 +50,8 @@ export function duplicateSurnames(managers: Manager[]): Set<string> {
   return dup
 }
 
-/** Имена в папке результатов одной даты отчёта: папка <ДД.ММ.ГГГГ>, копии, отчёты ОБЩАЯ и ДЗ, лог. */
+/** Имена в папке результатов одной даты отчёта: папка <ДД.ММ.ГГГГ>, копии, отчёты ОБЩАЯ и ДЗ, сверка, лог. */
 export function resultNames(reportDate: IsoDate) {
   const date = formatDate(reportDate)
-  return { dir: date, copies: 'менеджеры', general: `ОБЩАЯ ДЗ ${date}.xlsx`, debt: `ДЗ ${date}.xlsx`, log: 'лог.txt' }
+  return { dir: date, copies: 'менеджеры', general: `ОБЩАЯ ДЗ ${date}.xlsx`, debt: `ДЗ ${date}.xlsx`, compare: 'сверка', log: 'лог.txt' }
 }

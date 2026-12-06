@@ -8,6 +8,7 @@ const api: AppApi = {
   runCheck: () => ipcRenderer.invoke('runCheck'),
   applyCheck: (approved) => ipcRenderer.invoke('applyCheck', approved),
   buildReports: () => ipcRenderer.invoke('buildReports'),
+  compareReports: (manual, mark) => ipcRenderer.invoke('compareReports', manual, mark),
   openLetter: (id) => ipcRenderer.invoke('openLetter', id),
   openPath: (path) => ipcRenderer.invoke('openPath', path),
   onLog: (cb) => {

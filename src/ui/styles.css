@@ -446,6 +446,10 @@ button .icon[data-spin], .stage button:disabled .icon { animation: spin 900ms li
 .file-list button.link { gap: 6px; text-decoration: none; }
 .file-list button.link:hover { text-decoration: underline; }
 
+/* Сверка с ручными отчётами */
+.compare-table td { padding: 8px 10px; }
+.compare-table tr.is-missing td { background: var(--err-soft); color: var(--err); }
+
 /* Экран одобрения: блок менеджера, группы предложений и уведомлений. */
 .manager-block { border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 12px 16px; background: var(--surface); }
 .manager-block > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; list-style: none; cursor: pointer; }

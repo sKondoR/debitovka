@@ -2,6 +2,8 @@ import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
 import { toRemember } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
+import type { ManualReports } from './compare'
+import { compareReports } from './compare'
 import type { Log, Prepared } from './stages'
 import { applyCheck, buildReports, resetReports, runCheck } from './stages'
 
@@ -46,7 +48,7 @@ const view = (prepared: Prepared[]): CheckView => ({
 /**
  * Сессия этапов, пока открыто окно: проверка до одобрения, письма и отчёты.
  * Новая проверка сбрасывает этап B: удаляет отчёты и письма о дате оплаты.
- * Этапы идут по одному: вызов во время другого этапа — ошибка.
+ * Этапы и сверка идут по одному: вызов во время другого — ошибка (сверка читает отчёты, которые пишет этап B).
  */
 export function createSession(settings: SettingsAccess, log: Log) {
   // Этап A: проверка до одобрения и письма. Этап B: письма о дате оплаты и файлы отчётов.
@@ -58,17 +60,21 @@ export function createSession(settings: SettingsAccess, log: Log) {
 
   const letters = () => [...lettersA, ...stageB.letters]
   const state = (): SessionState => ({ check: prepared && view(prepared), letters: letters(), files: stageB.files, remembered })
-  const exclusive = async (fn: () => Promise<void>): Promise<SessionState> => {
+  const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
     if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')
     running = true
-    remembered = []
     try {
-      await fn()
-      return state()
+      return await fn()
     } finally {
       running = false
     }
   }
+  const exclusive = (fn: () => Promise<void>): Promise<SessionState> =>
+    locked(async () => {
+      remembered = []
+      await fn()
+      return state()
+    })
 
   return {
     /** Этап A, шаг 1. Сброс этапа B — только после удачной проверки: при ошибке отчёты остаются. */
@@ -109,5 +115,8 @@ export function createSession(settings: SettingsAccess, log: Log) {
       }),
 
     letter: (id: string) => letters().find((l) => l.id === id),
+
+    /** Сверка отчётов за дату отчёта с ручными отчётами клиента; mark — покрасить различия в копиях. Состояние этапов не меняет. */
+    compare: (manual: ManualReports, mark: boolean) => locked(() => compareReports(settings.get(), manual, mark, log)),
   }
 }

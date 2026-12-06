@@ -51,6 +51,6 @@ describe('карточки менеджеров', () => {
 
 describe('папка результатов', () => {
   it('имена по дате отчёта', () => {
-    expect(resultNames('2026-12-05')).toEqual({ dir: '05.12.2026', copies: 'менеджеры', general: 'ОБЩАЯ ДЗ 05.12.2026.xlsx', debt: 'ДЗ 05.12.2026.xlsx', log: 'лог.txt' })
+    expect(resultNames('2026-12-05')).toEqual({ dir: '05.12.2026', copies: 'менеджеры', general: 'ОБЩАЯ ДЗ 05.12.2026.xlsx', debt: 'ДЗ 05.12.2026.xlsx', compare: 'сверка', log: 'лог.txt' })
   })
 })
