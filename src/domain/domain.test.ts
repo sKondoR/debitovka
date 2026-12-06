@@ -292,6 +292,25 @@ describe('этап B', () => {
     expect(plan.diagnostics[1]!.text).toBe('Иванов Иван: заказов 4.')
   })
 
+  it('план, равный дате отчёта, уже прошёл; ручная проверка 1С не убирает раздел «Нет даты платежа (1С)»', () => {
+    const manual = { ...manager, manualPay1C: true }
+    const p = planStageB(
+      [
+        {
+          manager: manual,
+          rows: [
+            mrow(2, 'Б-1', { shipDate: '2026-11-01', plan: { kind: 'date', date: '2026-12-05' } }),
+            mrow(3, 'Б-2', { shipDate: '2026-11-02', pay1C: '2026-12-01', plan: { kind: 'date', date: '2026-12-06' } }),
+          ],
+        },
+      ],
+      '2026-12-05',
+    )
+    expect(p.letters[0]!.sections.plan?.map((r) => r[0])).toEqual(['Б-1'])
+    expect(p.letters[0]!.sections.pay1C?.map((r) => r[0])).toEqual(['Б-1'])
+    expect(p.diagnostics.some((d) => d.level === 'warn' && d.text.includes('вручную'))).toBe(true)
+  })
+
   it('письмо: разделы с таблицами по реестру, пустые не выводятся', () => {
     const l = renderLetter(DEFAULT_LETTERS, { stage: 'B', manager, reportDate: '2026-12-05', sections: { plan: [['А-1', 'Альфа', 'руб.', '1 000,00', '—', 'нет']] } })
     expect(l.id).toBe('B-m1')
