@@ -142,14 +142,12 @@ function LetterRow({ letter }: { letter: Letter }) {
           <button
             disabled={!letter.email}
             title={letter.email ? '' : 'Укажите email на вкладке «Менеджеры» и повторите этап'}
-            onClick={async () => {
+            onClick={() => {
               setState('Открываю…')
-              try {
-                const how = await appApi().openLetter(letter.id)
-                setState(how === 'outlook' ? 'Черновик открыт в Outlook' : 'Скопировано: вставьте в письмо (Ctrl+V)')
-              } catch (err) {
-                setState(errorText(err))
-              }
+              appApi()
+                .openLetter(letter.id)
+                .then((how) => setState(how === 'outlook' ? 'Черновик открыт в Outlook' : 'Скопировано: вставьте в письмо (Ctrl+V)'))
+                .catch((err: unknown) => setState(errorText(err)))
             }}
           >
             <Icon name="mail" size={16} />
@@ -213,17 +211,15 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
 
   useEffect(() => appApi().onLog((l) => setLines((prev) => [...prev, l].slice(-2000))), [])
 
-  const run = async <T,>(kind: 'check' | 'apply' | 'build', fn: () => Promise<T>): Promise<T | null> => {
+  const run = <T,>(kind: 'check' | 'apply' | 'build', fn: () => Promise<T>): Promise<T | null> => {
     setBusy(kind)
     setError(null)
-    try {
-      return await fn()
-    } catch (err) {
-      setError(errorText(err))
-      return null
-    } finally {
-      setBusy(null)
-    }
+    return fn()
+      .catch((err: unknown) => {
+        setError(errorText(err))
+        return null
+      })
+      .finally(() => setBusy(null))
   }
 
   const s = props.settings

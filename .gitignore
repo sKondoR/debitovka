@@ -13,5 +13,9 @@ coverage/
 *.pfx
 *.p12
 id_rsa*
+id_ed25519*
 credentials.json
+*service-account*.json
+# JSON-ключ сервисного аккаунта Google с именем по умолчанию: <проект>-<12 hex>.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
 demo/
