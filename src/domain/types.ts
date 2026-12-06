@@ -1,13 +1,7 @@
 /** Значение ячейки после чтения: формулы уже заменены результатом, даты — объекты Date. */
 export type CellValue = string | number | boolean | Date | null
 
-/** Лист таблицы без Excel: строка шапки и строки данных с номерами строк листа. */
-export interface Grid {
-  headerRow: number
-  headers: string[]
-  rows: GridRow[]
-}
-
+/** Непустая строка листа без Excel: номер строки, ячейки и цвет шрифта. */
 export interface GridRow {
   /** Номер строки на листе Excel (с 1). */
   row: number

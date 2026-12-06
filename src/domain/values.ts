@@ -36,6 +36,11 @@ export function formatDate(iso: IsoDate): string {
   return `${d}.${m}.${y}`
 }
 
+const MONEY = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Сумма для писем и экрана: «1 692 336,11». Пустая — «—». */
+export const formatMoney = (n: number | null) => (n === null ? '—' : MONEY.format(n))
+
 /** Дата для записи в Excel: полночь UTC, иначе Excel покажет соседний день. */
 export function excelDate(iso: IsoDate): Date {
   const [y, m, d] = iso.split('-').map(Number)

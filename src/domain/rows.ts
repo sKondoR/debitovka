@@ -1,5 +1,6 @@
-import type { HeaderMatch, ManagerKey, OneCKey } from './columns'
-import type { CellValue, Currency, Grid, IsoDate } from './types'
+import type { ColumnDef, HeaderMatch, ManagerKey, OneCKey } from './columns'
+import { findHeaderRow, MANAGER_COLUMNS, matchHeaders, ONEC_COLUMNS } from './columns'
+import type { CellValue, Currency, GridRow, IsoDate, Mapping } from './types'
 import { currency, date, num, orderKey, text, yes } from './values'
 
 export type Plan = { kind: 'date'; date: IsoDate } | { kind: 'text'; text: string } | { kind: 'empty' }
@@ -48,7 +49,7 @@ const at = <K extends string>(cells: CellValue[], m: HeaderMatch<K>, key: K): Ce
 const isTotal = (cells: CellValue[]) => cells.slice(0, 4).some((c) => /^(итого|всего)/i.test(text(c)))
 
 /** Колонка комментария менеджера: следующая после «Дата оплаты (план)», если она не занята другой колонкой. */
-export function commentIndex(m: HeaderMatch<ManagerKey>): number | null {
+function commentIndex(m: HeaderMatch<ManagerKey>): number | null {
   const plan = m.index.plan
   if (plan === undefined) return null
   const next = plan + 1
@@ -62,9 +63,9 @@ function plan(v: CellValue): Plan {
   return t ? { kind: 'text', text: t } : { kind: 'empty' }
 }
 
-export function managerRows(grid: Grid, m: HeaderMatch<ManagerKey>): ManagerRow[] {
+function managerRows(body: GridRow[], m: HeaderMatch<ManagerKey>): ManagerRow[] {
   const ci = commentIndex(m)
-  return grid.rows
+  return body
     .filter((r) => text(at(r.cells, m, 'number')) !== '' && !isTotal(r.cells))
     .map((r) => {
       const get = (k: ManagerKey) => at(r.cells, m, k)
@@ -98,8 +99,8 @@ export function isGreyFont(argb: string | null, grey: string): boolean {
   return a.every((x, i) => Number.isFinite(x) && Math.abs(x - b[i]!) <= 24)
 }
 
-export function oneCRows(grid: Grid, m: HeaderMatch<OneCKey>, greyFont: string): OneCRow[] {
-  return grid.rows
+function oneCRows(body: GridRow[], m: HeaderMatch<OneCKey>, greyFont: string): OneCRow[] {
+  return body
     .filter((r) => r.cells.some((c) => text(c) !== '') && !isTotal(r.cells))
     .map((r) => {
       const get = (k: OneCKey) => at(r.cells, m, k)
@@ -120,4 +121,34 @@ export function oneCRows(grid: Grid, m: HeaderMatch<OneCKey>, greyFont: string):
         grey: isGreyFont(r.fontArgb, greyFont),
       }
     })
+}
+
+/** Таблица файла: номер строки шапки на листе (с 1), найденные колонки и строки заказов под шапкой. */
+interface Table<K extends string, R> {
+  headerRow: number
+  headers: HeaderMatch<K>
+  rows: R[]
+}
+
+export type ManagerTable = Table<ManagerKey, ManagerRow>
+export type OneCTable = Table<OneCKey, OneCRow>
+
+/** Шапка — среди первых 10 непустых строк листа та, где больше всего точных названий колонок. */
+function split<K extends string>(sheet: GridRow[], defs: ColumnDef<K>[], memory: Mapping[]) {
+  const first = sheet.slice(0, 10)
+  const head = first[findHeaderRow(first.map((r) => r.cells.map(text)), defs)]
+  const headerRow = head?.row ?? 1
+  return { headerRow, headers: matchHeaders(head ? head.cells.map(text) : [], defs, memory), body: sheet.filter((r) => r.row > headerRow) }
+}
+
+/** Файл менеджера или его исправленная копия: колонки по эталону и памяти сопоставлений. */
+export function managerTable(sheet: GridRow[], memory: Mapping[]): ManagerTable {
+  const { headerRow, headers, body } = split(sheet, MANAGER_COLUMNS, memory)
+  return { headerRow, headers, rows: managerRows(body, headers) }
+}
+
+/** Выгрузка 1С: колонки по эталону и памяти, серые строки — по цвету шрифта greyFont. */
+export function oneCTable(sheet: GridRow[], memory: Mapping[], greyFont: string): OneCTable {
+  const { headerRow, headers, body } = split(sheet, ONEC_COLUMNS, memory)
+  return { headerRow, headers, rows: oneCRows(body, headers, greyFont) }
 }

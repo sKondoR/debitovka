@@ -1,8 +1,6 @@
-import type { SectionTable } from './check'
 import type { ManagerRow, Plan } from './rows'
-import type { Currency, IsoDate } from './types'
-import { CURRENCY_LABEL, FOREIGN } from './types'
-import { formatDate } from './values'
+import type { Currency, IsoDate, Manager } from './types'
+import { CURRENCY_LABEL, FOREIGN, managerFullName } from './types'
 
 /** Где что стоит на первом листе отчёта. Буквы колонок. */
 export interface Layout {
@@ -106,10 +104,13 @@ export interface PlannedRow {
   pay1CWarn?: boolean
 }
 
+/** Строка отчёта: заказ исправленной копии с известной валютой. */
+export type ReportRow = ManagerRow & { currency: Currency }
+
+/** Блок менеджера в отчёте: его заказы подряд, под ними ИТОГО. */
 export interface Block {
-  managerName: string
-  manualPay1C: boolean
-  rows: ManagerRow[]
+  manager: Manager
+  rows: ReportRow[]
 }
 
 const abs = (col: string) => `$${col}$1`
@@ -154,12 +155,13 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
   const rate = (c: Exclude<Currency, 'RUB'>) => abs(L.rate[c])
 
   for (const block of blocks) {
+    const managerName = managerFullName(block.manager)
     const byCurrency: Record<Currency, number[]> = { RUB: [], USD: [], EUR: [], CNY: [] }
     for (const row of block.rows) {
-      const c = row.currency!
+      const c = row.currency
       byCurrency[c].push(r)
       const cells: Record<string, Cell> = {
-        [L.manager]: block.managerName,
+        [L.manager]: managerName,
         [L.number]: row.number,
         [L.customer]: row.customer,
         [L.currency]: CURRENCY_LABEL[c],
@@ -177,7 +179,7 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
         cells,
         currency: c,
         planWarn: row.plan.kind !== 'date',
-        manualPay1C: block.manualPay1C && L.pay1C !== null,
+        manualPay1C: block.manager.manualPay1C && L.pay1C !== null,
         pay1CWarn: L.pay1C !== null && row.pay1C === null,
       })
       r++
@@ -192,7 +194,7 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
         kind: 'total',
         currency: c,
         cells: {
-          [L.manager]: block.managerName,
+          [L.manager]: managerName,
           [L.number]: L.totalLabel,
           [L.currency]: CURRENCY_LABEL[c],
           [L.invoice]: f(`SUM(${ranges(L.invoice, byCurrency[c])})`),
@@ -214,7 +216,7 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
         kind: 'totalRub',
         currency: 'RUB',
         cells: {
-          [L.manager]: block.managerName,
+          [L.manager]: managerName,
           [L.number]: L.totalLabel,
           [L.currency]: CURRENCY_LABEL.RUB,
           [L.invoice]: f(sum(L.invoice)),
@@ -278,64 +280,19 @@ export function planCustomers(blocks: Block[], L: Layout, sheet: PlannedRow[]): 
   const out: PlannedRow[] = []
   const seen = new Set<string>()
   for (const b of blocks) {
+    const managerName = managerFullName(b.manager)
     for (const row of b.rows) {
-      const k = `${b.managerName}\u0000${row.customer}`
+      const k = `${managerName}\u0000${row.customer}`
       if (!row.customer || seen.has(k)) continue
       seen.add(k)
       const r = out.length + 2
       const ifs = (col: string, cur: string) => `SUMIFS(${ref(col)},${ref(L.manager)},A${r},${ref(L.customer)},B${r},${ref(L.currency)},"${cur}")`
       const paid = [ifs(L.paid, CURRENCY_LABEL.RUB), ...FOREIGN.map((c) => `${ifs(L.paid, CURRENCY_LABEL[c])}*${rateRef(c)}`)].join('+')
       const debt = [ifs(L.debt, CURRENCY_LABEL.RUB), ...FOREIGN.map((c) => ifs(L.rub, CURRENCY_LABEL[c]))].join('+')
-      out.push({ kind: 'data', cells: { A: b.managerName, B: row.customer, C: f(paid), D: f(debt) } })
+      out.push({ kind: 'data', cells: { A: managerName, B: row.customer, C: f(paid), D: f(debt) } })
     }
   }
   const end = out.length + 1
   out.push({ kind: 'subtotal', cells: { C: f(`SUBTOTAL(9,C2:C${end})`), D: f(`SUBTOTAL(9,D2:D${end})`) } })
   return out
-}
-
-/**
- * Отбор строк ДЗ: отгружено (есть дата реализации) и «Дата платежа (1С)» не позже даты отчёта.
- * Пустая «Дата платежа (1С)» — строка остаётся с предупреждением: клиент уточняет дату у менеджера.
- * «Дата оплаты (план)» на отбор не влияет. Внутри блока — по дате реализации, от старых к новым.
- */
-export function debtBlocks(blocks: Block[], reportDate: IsoDate): Block[] {
-  return blocks
-    .map((b) => ({
-      ...b,
-      rows: b.rows
-        .filter((r) => r.shipDate !== null && (r.pay1C === null || r.pay1C <= reportDate))
-        .sort((a, b2) => a.shipDate!.localeCompare(b2.shipDate!)),
-    }))
-    .filter((b) => b.rows.length > 0)
-}
-
-const money = (n: number | null) => (n === null ? '—' : n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-
-const debtText = (r: ManagerRow) => money(r.invoice !== null && r.paid !== null ? r.invoice - r.paid : r.invoice)
-
-/** Дата оплаты (план) пустая, текстом или уже прошла на дату отчёта: у менеджера нужна новая. */
-export const needsNewPlan = (r: ManagerRow, reportDate: IsoDate) => r.plan.kind !== 'date' || r.plan.date <= reportDate
-
-/** Раздел письма этапа B: нужна новая дата оплаты (план). */
-export function planSection(rows: ManagerRow[]): SectionTable {
-  return {
-    columns: ['№ заказа', 'Заказчик', 'Валюта', 'ДЗ по счету', 'Дата последней реализации', 'Дата оплаты (план)'],
-    rows: rows.map((r) => [
-      r.number,
-      r.customer,
-      r.currencyRaw,
-      debtText(r),
-      r.shipDate ? formatDate(r.shipDate) : '—',
-      r.plan.kind === 'date' ? formatDate(r.plan.date) : r.plan.kind === 'text' ? r.plan.text : 'нет',
-    ]),
-  }
-}
-
-/** Раздел письма этапа B: нет «Даты платежа (1С)». */
-export function pay1CSection(rows: ManagerRow[]): SectionTable {
-  return {
-    columns: ['№ заказа', 'Заказчик', 'Валюта', 'ДЗ по счету', 'Дата последней реализации'],
-    rows: rows.map((r) => [r.number, r.customer, r.currencyRaw, debtText(r), r.shipDate ? formatDate(r.shipDate) : '—']),
-  }
 }

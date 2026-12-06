@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Settings } from '../domain/types'
+import { newMappings } from '../domain/settings'
+import type { Mapping, Settings } from '../domain/types'
 import { appApi, errorText } from './app-api'
 import { ConfigPage } from './ConfigPage'
 import { Icon, type IconName } from './Icon'
@@ -20,24 +21,49 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Последняя версия настроек: отложенная запись берёт её, а не снимок на момент правки.
+  const latest = useRef<Settings | null>(null)
   // Шапка и колонка вкладок — в раме вне прокрутки; страница выводит туда своё содержимое (slots.tsx).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
 
   useEffect(() => {
-    void appApi().getSettings().then(setSettings)
+    void appApi()
+      .getSettings()
+      .then((s) => {
+        latest.current = s
+        setSettings(s)
+      })
   }, [])
 
-  /** Правка настроек: сразу на экране, на диск — через полсекунды после последней правки. */
-  const change = (next: Settings) => {
-    setSettings(next)
+  const scheduleSave = () => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
+      timer.current = null
       appApi()
-        .saveSettings(next)
+        .saveSettings(latest.current!)
         .then(() => setSaveError(null))
         .catch((err: unknown) => setSaveError(errorText(err)))
     }, 500)
+  }
+
+  /** Правка настроек: сразу на экране, на диск — через полсекунды после последней правки. */
+  const change = (next: Settings) => {
+    latest.current = next
+    setSettings(next)
+    scheduleSave()
+  }
+
+  /**
+   * Одобрение дописало пары в память сопоставлений на диске. Добавляем их к своей копии,
+   * чтобы следующая правка их не затёрла. Несохранённые правки памяти в окне остаются.
+   */
+  const addRemembered = (added: Mapping[]) => {
+    const cur = latest.current
+    if (!cur || !added.length) return
+    latest.current = { ...cur, mappings: [...cur.mappings, ...newMappings(cur.mappings, added)] }
+    setSettings(latest.current)
+    if (timer.current) scheduleSave()
   }
 
   return (
@@ -75,7 +101,7 @@ export function App() {
             {settings && page === 'managers' && <ManagersPage settings={settings} onChange={change} />}
             {settings && page === 'config' && <ConfigPage settings={settings} onChange={change} />}
             {/* Задачи не размонтируются: результат проверки и лог живут, пока открыто окно. */}
-            {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} />}
+            {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} onRemembered={addRemembered} />}
           </main>
         </Slots>
       </div>

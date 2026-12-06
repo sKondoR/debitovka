@@ -1,9 +1,7 @@
 import ExcelJS from 'exceljs'
 import type { ManagerEdit } from '../domain/check'
-import type { ColumnDef } from '../domain/columns'
-import { findHeaderRow } from '../domain/columns'
 import type { Cell, Layout, PlannedRow } from '../domain/report'
-import type { CellValue, Currency, Grid, IsoDate, Rates } from '../domain/types'
+import type { CellValue, Currency, GridRow, IsoDate, Rates } from '../domain/types'
 import { excelDate, formatDate } from '../domain/values'
 
 const MONEY = '#,##0.00'
@@ -25,8 +23,8 @@ function plain(v: ExcelJS.CellValue): CellValue {
 
 const cellText = (v: CellValue) => (v === null ? '' : v instanceof Date ? '' : String(v).trim())
 
-/** Читает первый лист: находит строку шапки по названиям колонок и все строки под ней. */
-export async function readGrid<K extends string>(path: string, defs: ColumnDef<K>[]): Promise<Grid> {
+/** Читает первый лист: все непустые строки. Шапку и колонки находит domain (managerTable, oneCTable). */
+export async function readSheet(path: string): Promise<GridRow[]> {
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.readFile(path)
   const ws = wb.worksheets[0]
@@ -34,12 +32,8 @@ export async function readGrid<K extends string>(path: string, defs: ColumnDef<K
   const width = ws.columnCount
   const read = (r: number) => Array.from({ length: width }, (_, c) => plain(ws.getRow(r).getCell(c + 1).value))
 
-  const first = Array.from({ length: Math.min(10, ws.rowCount) }, (_, i) => read(i + 1).map(cellText))
-  const headerRow = findHeaderRow(first, defs) + 1
-  const headers = read(headerRow).map(cellText)
-
-  const rows: Grid['rows'] = []
-  for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+  const rows: GridRow[] = []
+  for (let r = 1; r <= ws.rowCount; r++) {
     const cells = read(r)
     if (cells.every((c) => cellText(c) === '' && !(c instanceof Date))) continue
     // Цвет шрифта строки — по первой непустой ячейке: так 1С красит закрытые строки.
@@ -52,7 +46,7 @@ export async function readGrid<K extends string>(path: string, defs: ColumnDef<K
     }
     rows.push({ row: r, cells, fontArgb })
   }
-  return { headerRow, headers, rows }
+  return rows
 }
 
 const REF = /(?<![A-Za-z0-9_.!'])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g

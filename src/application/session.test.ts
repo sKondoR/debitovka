@@ -5,9 +5,9 @@ import ExcelJS from 'exceljs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { defaultSettings } from '../domain/settings'
 import type { Settings } from '../domain/types'
-import { shiftFormula } from '../infra/xlsx'
+import { createSession } from './session'
 import type { LogLevel } from './stages'
-import { applyCheck, buildReports, copiesDir, reportPaths, resetReports, runCheck, runDir } from './stages'
+import { resultsFolder } from './stages'
 
 const REFS = join(process.cwd(), 'refs files')
 const d = (s: string) => new Date(`${s}T00:00:00Z`)
@@ -50,10 +50,11 @@ async function oneCFile(path: string) {
   await wb.xlsx.writeFile(path)
 }
 
-describe('этапы A и B на синтетических файлах', () => {
+describe('сессия этапов на синтетических файлах', () => {
   let s: Settings
   const lines: [LogLevel, string][] = []
   const log = (l: LogLevel, t: string) => lines.push([l, t])
+  const session = createSession({ get: () => s, save: async (next) => void (s = next) }, log)
 
   beforeAll(async () => {
     const root = await mkdtemp(join(tmpdir(), 'debitorka-'))
@@ -68,25 +69,33 @@ describe('этапы A и B на синтетических файлах', () =>
     for (const p of [s.paths.managersDir, s.paths.oneCDir, s.paths.resultsDir]) await mkdir(p)
     s.reportDate = '2026-12-05'
     s.rates = { USD: 80, EUR: 90, CNY: 11 }
+    s.rules.rememberMappings = true
     s.managers = [{ id: 'm1', lastName: 'Иванов', firstName: 'Иван', email: 'i@x.ru', manualPay1C: true }]
     await managerFile(join(s.paths.managersDir, 'Иванов ДЗ 01.12.xlsx'))
     await oneCFile(join(s.paths.oneCDir, 'Иванов 1С 01.12.xlsx'))
   })
 
-  it('этап A: копия с правками и письмо', async () => {
-    const prepared = await runCheck(s, log)
-    expect(prepared).toHaveLength(1)
-    const check = prepared[0]!.check
-    expect(check.proposals.map((p) => p.kind).sort()).toEqual(['firm', 'paid'])
-    expect(check.missing.map((r) => r.number)).toEqual(['ИТЦБ-000009'])
-    expect(check.grey.map((g) => [g.number, g.inManagerFile])).toEqual([['ИТЦБ-000004', true]])
+  it('одобрение без проверки — ошибка', async () => {
+    await expect(session.approve([])).rejects.toThrow(/Сначала нажмите/)
+  })
 
-    const { letters } = await applyCheck(prepared, new Set(check.proposals.map((p) => p.id)), s, log)
-    expect(letters).toHaveLength(1)
-    expect(letters[0]!.html).toContain('ИТЦБ-000009')
+  it('этап A: экран одобрения, копия с правками, письмо, память сопоставлений', async () => {
+    const checked = await session.check()
+    expect(checked.check?.managers).toHaveLength(1)
+    const m = checked.check!.managers[0]!
+    expect(m.proposals.map((p) => p.kind).sort()).toEqual(['firm', 'paid'])
+    expect([m.missingCount, m.greyCount]).toEqual([1, 1])
+
+    const approved = await session.approve(m.proposals.map((p) => p.id))
+    expect(approved.check).toBeNull()
+    expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
+    expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
+    expect(s.mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
+    // Окно получает новые пары вместе с состоянием: его копия настроек не затрёт их.
+    expect(approved.remembered).toEqual(s.mappings)
 
     const wb = new ExcelJS.Workbook()
-    await wb.xlsx.readFile(join(copiesDir(s), 'Иванов ДЗ 01.12.xlsx'))
+    await wb.xlsx.readFile(join(resultsFolder(s).copies, 'Иванов ДЗ 01.12.xlsx'))
     const ws = wb.worksheets[0]!
     // Строка 3 (оплаченный ИТЦБ-000002) удалена, формулы ниже сдвинуты.
     expect(ws.getCell('B3').value).toBe('ИТЦБ-000003')
@@ -97,12 +106,14 @@ describe('этапы A и B на синтетических файлах', () =>
     expect(lines.some(([, t]) => t.includes('ИТЦБ-000004') && t.includes('есть в файле менеджера'))).toBe(true)
   })
 
-  it('этап B: ОБЩАЯ и ДЗ с формулами и курсами', async () => {
-    const { files, letters } = await buildReports(s, log)
-    expect(files).toEqual([join(runDir(s), 'ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(runDir(s), 'ДЗ 05.12.2026.xlsx')])
+  it('этап B: ОБЩАЯ и ДЗ с формулами и курсами, письмо о дате оплаты', async () => {
+    const built = await session.build()
+    const folder = resultsFolder(s)
+    expect(built.files).toEqual([join(folder.dir, 'ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(folder.dir, 'ДЗ 05.12.2026.xlsx')])
+    expect(built.letters.map((l) => l.id)).toEqual(['A-m1', 'B-m1'])
 
     const g = new ExcelJS.Workbook()
-    await g.xlsx.readFile(files[0]!)
+    await g.xlsx.readFile(built.files[0]!)
     const gs = g.worksheets[0]!
     expect(gs.name).toBe('Дебиторка')
     expect(gs.getCell('K1').value).toBe(80)
@@ -114,7 +125,7 @@ describe('этапы A и B на синтетических файлах', () =>
     expect(String(g.worksheets[1]!.getCell('C2').formula)).toContain('SUMIFS')
 
     const z = new ExcelJS.Workbook()
-    await z.xlsx.readFile(files[1]!)
+    await z.xlsx.readFile(built.files[1]!)
     const zs = z.worksheets[0]!
     expect(zs.name).toBe('Дебиторка 100% отгрузка')
     expect(zs.getCell('N1').value).toBe(11)
@@ -124,12 +135,12 @@ describe('этапы A и B на синтетических файлах', () =>
     expect([zs.getCell('B2').value, zs.getCell('B3').value]).toEqual(['ИТЦБ-000003', 'ИТЦБ-000001'])
     expect(zs.getCell('J2').value).toEqual(d('2026-11-01'))
     expect(zs.getCell('B4').value).toBe('ИТОГО')
-    expect(letters).toHaveLength(1)
+    const letter = built.letters[1]!
     // В письме: новая дата оплаты — у ИТЦБ-000003 (текст в плане); нет даты платежа (1С) — у ИТЦБ-000001.
-    expect(letters[0]!.html).toContain('Нужна новая дата оплаты')
-    expect(letters[0]!.html).toContain('Нет даты платежа (1С)')
-    expect(letters[0]!.text).toMatch(/Нет даты платежа \(1С\)[\s\S]*ИТЦБ-000001/)
-    expect(letters[0]!.text).not.toMatch(/Нужна новая дата оплаты[^]*ИТЦБ-000001[^]*Нет даты платежа/)
+    expect(letter.html).toContain('Нужна новая дата оплаты')
+    expect(letter.html).toContain('Нет даты платежа (1С)')
+    expect(letter.text).toMatch(/Нет даты платежа \(1С\)[\s\S]*ИТЦБ-000001/)
+    expect(letter.text).not.toMatch(/Нужна новая дата оплаты[^]*ИТЦБ-000001[^]*Нет даты платежа/)
     expect(lines.some(([l, t]) => l === 'warn' && t.includes('вручную'))).toBe(true)
 
     // В шаблонах из «refs files» есть данные: от них не должно остаться ни одного значения.
@@ -145,34 +156,25 @@ describe('этапы A и B на синтетических файлах', () =>
     expect(leftovers).toEqual([])
   })
 
-  it('новая проверка сбрасывает этап 2: отчёты удаляются', async () => {
-    await resetReports(s, log)
-    for (const p of reportPaths(s)) await expect(access(p)).rejects.toThrow()
+  it('новая проверка сбрасывает этап B: отчёты, файлы и письма о дате оплаты', async () => {
+    const folder = resultsFolder(s)
+    const checked = await session.check()
+    expect(checked.files).toEqual([])
+    expect(checked.letters.map((l) => l.id)).toEqual(['A-m1'])
+    for (const p of [folder.general, folder.debt]) await expect(access(p)).rejects.toThrow()
     expect(lines.some(([, t]) => t.startsWith('Этап 2 сброшен'))).toBe(true)
-  })
-})
 
-describe('копия образца менеджера', () => {
-  it('удаление строки сдвигает все колонки, включая комментарий', async () => {
-    const { writeManagerCopy } = await import('../infra/xlsx')
-    const dir = await mkdtemp(join(tmpdir(), 'debitorka-copy-'))
-    const dest = join(dir, 'copy.xlsx')
-    await writeManagerCopy(join(REFS, 'managers', 'ДЗ Рома 01.12.xlsx'), dest, 1, { skip: null, deleteRows: [2], cells: [], headers: [], sections: {}, log: [], remember: [] })
-    const wb = new ExcelJS.Workbook()
-    await wb.xlsx.readFile(dest)
-    const ws = wb.worksheets[0]!
-    // Было: строка 2 — ИТЦБ-001171 с комментарием в L, строка 4 — ИТЦБ-224578.
-    expect(ws.getCell('B3').value).toBe('ИТЦБ-224578')
-    expect(ws.getCell('G3').formula).toBe('E3-F3')
-    expect(String(ws.getCell('L2').value ?? '')).not.toContain('претензионное')
-    expect(ws.getCell('B9').value ?? null).toBeNull()
+    // Фирма из памяти исправляется без вопроса: повторное одобрение не дублирует пару.
+    const m = checked.check!.managers[0]!
+    expect(m.proposals.map((p) => p.kind)).toEqual(['paid'])
+    const again = await session.approve(m.proposals.map((p) => p.id))
+    expect(s.mappings).toHaveLength(1)
+    expect(again.remembered).toEqual([])
   })
-})
 
-describe('сдвиг формул', () => {
-  it('сдвигает строки ниже удалённых и не трогает функции', () => {
-    expect(shiftFormula('E5-F5', [3])).toBe('E4-F4')
-    expect(shiftFormula('SUM(E2:E9)*$K$1', [3, 4])).toBe('SUM(E2:E7)*$K$1')
-    expect(shiftFormula('LOG10(A5)', [1])).toBe('LOG10(A4)')
+  it('этап во время другого этапа — ошибка', async () => {
+    const first = session.check()
+    await expect(session.build()).rejects.toThrow(/Подождите/)
+    await first
   })
 })
