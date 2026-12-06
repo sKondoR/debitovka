@@ -124,7 +124,7 @@ function oneCRows(body: GridRow[], m: HeaderMatch<OneCKey>, greyFont: string): O
 }
 
 /** Таблица файла: номер строки шапки на листе (с 1), найденные колонки и строки заказов под шапкой. */
-export interface Table<K extends string, R> {
+interface Table<K extends string, R> {
   headerRow: number
   headers: HeaderMatch<K>
   rows: R[]

@@ -26,7 +26,7 @@ export interface ReportPlan {
 
 export interface StageBPlan {
   general: ReportPlan
-  debt: ReportPlan & { orders: number }
+  debt: ReportPlan
   /** Письма о дате оплаты: только менеджерам, у которых есть что спросить. */
   letters: { manager: Manager; sections: SectionRows }[]
   diagnostics: Diagnostic[]
@@ -97,7 +97,7 @@ export function planStageB(copies: ManagerCopy[], reportDate: IsoDate): StageBPl
 
   return {
     general: { sheet: general, customers: planCustomers(blocks, GENERAL, general) },
-    debt: { sheet: debt, customers: planCustomers(dz, DEBT, debt), orders: dz.reduce((n, b) => n + b.rows.length, 0) },
+    debt: { sheet: debt, customers: planCustomers(dz, DEBT, debt) },
     letters,
     diagnostics,
   }

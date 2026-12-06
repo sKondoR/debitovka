@@ -5,9 +5,10 @@ import { renderLetter, DEFAULT_LETTERS } from './letters'
 import { ranges } from './report'
 import type { ManagerRow, OneCRow } from './rows'
 import { isGreyFont, managerTable, oneCTable } from './rows'
+import { newMappings } from './settings'
 import { planStageB } from './stage-b'
 import type { CellValue, GridRow, Manager } from './types'
-import { date, firmKey, num } from './values'
+import { date, firmKey, num, text } from './values'
 
 const MANAGER_HEADERS = ['Менеджер', '№ заказа', 'Заказчик', 'Валюта', 'Сумма счета', 'Сумма оплаты', 'ДЗ по счету', 'В руб. (USD/EUR)', 'Дата последней реализации', 'Дата платежа (1С)', 'Дата оплаты (план)', '']
 const ONEC_HEADERS = ['Размещен к закупке', 'Клиент', 'Номер', 'Резевный счет', 'ИНК образцы', 'Валюта', '% оплаты', '% отгрузки', 'Сумма', 'Долг клиента', 'Дата отгрузки, факт']
@@ -60,7 +61,7 @@ const run = (m: ManagerRow[], c: OneCRow[]) =>
 
 /** Лист без Excel: строки с номерами с 1, пустые строки пропущены, как их пропускает readSheet. */
 const sheet = (rows: CellValue[][], fontArgb: (row: number) => string | null = () => null): GridRow[] =>
-  rows.map((cells, i) => ({ row: i + 1, cells, fontArgb: fontArgb(i + 1) })).filter((r) => r.cells.some((c) => c !== null && c !== ''))
+  rows.map((cells, i) => ({ row: i + 1, cells, fontArgb: fontArgb(i + 1) })).filter((r) => r.cells.some((c) => c instanceof Date || text(c) !== ''))
 
 describe('значения ячеек', () => {
   it('читает дату 1С текстом и число с пробелами', () => {
@@ -110,6 +111,14 @@ describe('таблицы файлов', () => {
       ['А-1', 100, '2026-11-20', false],
       ['А-2', 0, null, true],
     ])
+  })
+})
+
+describe('память сопоставлений', () => {
+  it('новые пары без повторов: ни с памятью, ни между собой', () => {
+    const known = [{ kind: 'firm' as const, from: 'А', to: 'Б' }]
+    const add = [known[0]!, { kind: 'column' as const, from: 'А', to: 'Б' }, { kind: 'column' as const, from: 'А', to: 'Б' }]
+    expect(newMappings(known, add)).toEqual([{ kind: 'column', from: 'А', to: 'Б' }])
   })
 })
 
@@ -258,7 +267,6 @@ describe('этап B', () => {
     const sheet = plan.debt.sheet
     // А-3: платёж 1С 10.12 — позже даты отчёта, удалён, хотя план 01.12 прошёл. А-1: платёж 05.12 — оставлен, хотя план 20.12.
     expect(sheet.filter((r) => r.kind === 'data').map((r) => r.cells.B)).toEqual(['А-2', 'А-1'])
-    expect(plan.debt.orders).toBe(2)
     expect(sheet[0]!.cells.H).toEqual({ formula: 'G2*$L$1' })
     expect(sheet[0]!.planWarn).toBe(true)
     expect(sheet[0]!.pay1CWarn).toBe(true)

@@ -91,6 +91,8 @@ describe('сессия этапов на синтетических файлах
     expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
     expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
     expect(s.mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
+    // Окно получает новую память вместе с состоянием: его копия настроек не затрёт пару.
+    expect(approved.mappings).toEqual(s.mappings)
 
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.readFile(join(resultsFolder(s).copies, 'Иванов ДЗ 01.12.xlsx'))

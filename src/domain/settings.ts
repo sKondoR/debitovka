@@ -1,5 +1,5 @@
 import { DEFAULT_LETTERS } from './letters'
-import type { IsoDate, Settings } from './types'
+import type { IsoDate, Mapping, Settings } from './types'
 
 export const todayIso = (): IsoDate => {
   const d = new Date()
@@ -39,3 +39,16 @@ export function mergeSettings(saved: Partial<Settings>): Settings {
 
 /** Фамилии менеджеров по алфавиту: в этом порядке идут блоки отчётов. */
 export const byLastName = <T extends { lastName: string }>(list: T[]) => [...list].sort((a, b) => a.lastName.localeCompare(b.lastName, 'ru'))
+
+/** Пары для памяти сопоставлений, которых в ней ещё нет. Без повторов. */
+export function newMappings(known: Mapping[], add: Mapping[]): Mapping[] {
+  const key = (m: Mapping) => JSON.stringify([m.kind, m.from, m.to])
+  const seen = new Set(known.map(key))
+  const out: Mapping[] = []
+  for (const m of add) {
+    if (seen.has(key(m))) continue
+    seen.add(key(m))
+    out.push(m)
+  }
+  return out
+}

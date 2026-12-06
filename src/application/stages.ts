@@ -2,10 +2,10 @@ import { mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
-import type { HeaderMatch, ManagerKey } from '../domain/columns'
 import type { Letter } from '../domain/letters'
 import { renderLetter } from '../domain/letters'
 import { DEBT, GENERAL } from '../domain/report'
+import type { ManagerTable } from '../domain/rows'
 import { managerTable, oneCTable } from '../domain/rows'
 import { byLastName } from '../domain/settings'
 import type { ManagerCopy } from '../domain/stage-b'
@@ -64,8 +64,7 @@ async function orphanFiles(dir: string, managers: Manager[]) {
 export interface Prepared {
   manager: Manager
   managerFile: { path: string; name: string }
-  headerRow: number
-  headers: HeaderMatch<ManagerKey>
+  table: ManagerTable
   check: ManagerCheck
 }
 
@@ -101,7 +100,7 @@ export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
       }
       for (const n of check.notices) log(n.level, `${name}: ${n.text}`)
       log('info', `${name}: ${mf.name} + ${cf.name} — предложений ${check.proposals.length}, не включено заказов ${check.missing.length}.`)
-      out.push({ manager, managerFile: { path: mf.path, name: mf.name }, headerRow: mt.headerRow, headers: mt.headers, check })
+      out.push({ manager, managerFile: { path: mf.path, name: mf.name }, table: mt, check })
     } catch (err) {
       log('error', `${name}: не удалось прочитать файлы: ${(err as Error).message}`)
     }
@@ -120,13 +119,13 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
 
   for (const p of prepared) {
     const name = managerFullName(p.manager)
-    const edit = planEdit(p.check, approved, p.headers)
+    const edit = planEdit(p.check, approved, p.table.headers)
     if (edit.skip) {
       log('error', edit.skip)
       continue
     }
     try {
-      await writeManagerCopy(p.managerFile.path, join(dir, p.managerFile.name), p.headerRow, edit)
+      await writeManagerCopy(p.managerFile.path, join(dir, p.managerFile.name), p.table.headerRow, edit)
     } catch (err) {
       log('error', `${name}: не удалось записать копию: ${(err as Error).message}`)
       continue
@@ -214,7 +213,7 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
   await writeReport({ ...common, template: s.paths.templateGeneral, dest: folder.general, layout: GENERAL, ...plan.general })
   log('done', `Сохранён ${folder.general}.`)
   await writeReport({ ...common, template: s.paths.templateDebt, dest: folder.debt, layout: DEBT, sheet: plan.debt.sheet, customers: plan.debt.customers })
-  log('done', `Сохранён ${folder.debt}. Заказов в ДЗ: ${plan.debt.orders}.`)
+  log('done', `Сохранён ${folder.debt}. Заказов в ДЗ: ${plan.debt.sheet.filter((r) => r.kind === 'data').length}.`)
 
   const letters = plan.letters.map((l) => renderLetter(s.letters, { stage: 'B', manager: l.manager, reportDate: s.reportDate, sections: l.sections }))
   log('done', `Этап B завершён. Писем менеджерам: ${letters.length}.`)

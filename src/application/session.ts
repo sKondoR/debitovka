@@ -1,5 +1,6 @@
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
+import { newMappings } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import type { Log, Prepared } from './stages'
 import { applyCheck, buildReports, resetReports, runCheck } from './stages'
@@ -21,6 +22,8 @@ export interface SessionState {
   check: CheckView | null
   letters: Letter[]
   files: string[]
+  /** Память сопоставлений: одобрение дописывает её в настройки, окно берёт новый список отсюда. */
+  mappings: Mapping[]
 }
 
 /** Текущие настройки и их сохранение: сессия дописывает в них память сопоставлений. */
@@ -40,29 +43,20 @@ const view = (prepared: Prepared[]): CheckView => ({
   })),
 })
 
-/** Пары, которых ещё нет в памяти: без повторов. */
-function newMappings(known: Mapping[], add: Mapping[]): Mapping[] {
-  const out: Mapping[] = []
-  const same = (a: Mapping) => (b: Mapping) => a.kind === b.kind && a.from === b.from && a.to === b.to
-  for (const m of add) if (!known.some(same(m)) && !out.some(same(m))) out.push(m)
-  return out
-}
-
 /**
  * Сессия этапов, пока открыто окно: проверка до одобрения, письма и отчёты.
  * Новая проверка сбрасывает этап B: удаляет отчёты и письма о дате оплаты.
  * Этапы идут по одному: вызов во время другого этапа — ошибка.
  */
 export function createSession(settings: SettingsAccess, log: Log) {
+  // Этап A: проверка до одобрения и письма. Этап B: письма о дате оплаты и файлы отчётов.
   let prepared: Prepared[] | null = null
-  let letters: Letter[] = []
-  let files: string[] = []
+  let lettersA: Letter[] = []
+  let stageB: { letters: Letter[]; files: string[] } = { letters: [], files: [] }
   let running = false
 
-  const state = (): SessionState => ({ check: prepared && view(prepared), letters, files })
-  const replaceLetters = (stage: Letter['stage'], next: Letter[]) => {
-    letters = [...letters.filter((l) => l.stage !== stage), ...next]
-  }
+  const letters = () => [...lettersA, ...stageB.letters]
+  const state = (): SessionState => ({ check: prepared && view(prepared), letters: letters(), files: stageB.files, mappings: settings.get().mappings })
   const exclusive = async (fn: () => Promise<void>): Promise<SessionState> => {
     if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')
     running = true
@@ -81,8 +75,7 @@ export function createSession(settings: SettingsAccess, log: Log) {
         const s = settings.get()
         const next = await runCheck(s, log)
         await resetReports(s, log)
-        replaceLetters('B', [])
-        files = []
+        stageB = { letters: [], files: [] }
         prepared = next
       }),
 
@@ -92,7 +85,7 @@ export function createSession(settings: SettingsAccess, log: Log) {
         if (!prepared?.length) throw new Error('Сначала нажмите «Проверить файлы менеджеров».')
         const res = await applyCheck(prepared, new Set(ids), settings.get(), log)
         prepared = null
-        replaceLetters('A', res.letters)
+        lettersA = res.letters
         // Настройки — после записи копий: клиент мог сохранить правки, пока этап шёл.
         const s = settings.get()
         const added = s.rules.rememberMappings ? newMappings(s.mappings, res.remember) : []
@@ -109,11 +102,9 @@ export function createSession(settings: SettingsAccess, log: Log) {
     /** Этап B: отчёты ОБЩАЯ и ДЗ и письма о дате оплаты. */
     build: () =>
       exclusive(async () => {
-        const res = await buildReports(settings.get(), log)
-        replaceLetters('B', res.letters)
-        files = res.files
+        stageB = await buildReports(settings.get(), log)
       }),
 
-    letter: (id: string) => letters.find((l) => l.id === id),
+    letter: (id: string) => letters().find((l) => l.id === id),
   }
 }

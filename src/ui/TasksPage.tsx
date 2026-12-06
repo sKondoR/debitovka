@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CheckView, SessionState } from '../application/session'
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
-import type { Settings } from '../domain/types'
+import type { Mapping, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import type { LogLine } from '../electron/api'
 import { appApi, errorText } from './app-api'
@@ -178,12 +178,12 @@ function LogPanel(props: { lines: LogLine[]; onClear: () => void }) {
   )
 }
 
-export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenConfig: () => void }) {
+export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenConfig: () => void; onMappings: (m: Mapping[]) => void }) {
   const [lines, setLines] = useState<LogLine[]>([])
   const [busy, setBusy] = useState<'check' | 'apply' | 'build' | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Состояние этапов ведёт сессия в процессе Electron (application/session.ts): окно только показывает его.
-  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [] })
+  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [], mappings: [] })
   const [checkRun, setCheckRun] = useState(0)
   const { check: view, letters, files } = session
 
@@ -312,7 +312,10 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
           busy={busy !== null}
           onApprove={async (ids) => {
             const next = await run('apply', () => appApi().applyCheck(ids))
-            if (next) setSession(next)
+            if (next) {
+              setSession(next)
+              props.onMappings(next.mappings)
+            }
           }}
         />
       )}
