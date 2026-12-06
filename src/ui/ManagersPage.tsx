@@ -1,4 +1,6 @@
+import { duplicateSurnames } from '../domain/files'
 import type { Manager, Settings } from '../domain/types'
+import { managerFullName } from '../domain/types'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
@@ -8,7 +10,7 @@ export function ManagersPage(props: { settings: Settings; onChange: (s: Settings
   const list = settings.managers
   const set = (managers: Manager[]) => onChange({ ...settings, managers })
   const update = (id: string, patch: Partial<Manager>) => set(list.map((m) => (m.id === id ? { ...m, ...patch } : m)))
-  const surnames = list.map((m) => m.lastName.trim().toLowerCase())
+  const duplicates = duplicateSurnames(list)
 
   return (
     <div className="page">
@@ -51,8 +53,8 @@ export function ManagersPage(props: { settings: Settings; onChange: (s: Settings
               </tr>
             </thead>
             <tbody>
-              {list.map((m, i) => {
-                const dup = m.lastName.trim() !== '' && surnames.indexOf(surnames[i]!) !== i
+              {list.map((m) => {
+                const dup = duplicates.has(m.id)
                 return (
                   <tr key={m.id}>
                     <td>
@@ -77,7 +79,7 @@ export function ManagersPage(props: { settings: Settings; onChange: (s: Settings
                         aria-label={`Удалить ${m.lastName || 'менеджера'}`}
                         title="Удалить"
                         onClick={() => {
-                          if (confirm(`Удалить менеджера «${`${m.lastName} ${m.firstName}`.trim() || 'без имени'}»?`)) set(list.filter((x) => x.id !== m.id))
+                          if (confirm(`Удалить менеджера «${managerFullName(m) || 'без имени'}»?`)) set(list.filter((x) => x.id !== m.id))
                         }}
                       >
                         <Icon name="trash" size={16} />

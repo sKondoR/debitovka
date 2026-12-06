@@ -1,8 +1,11 @@
+import type { Folder } from './files'
+import { matchFile } from './files'
 import type { SectionRows } from './letters'
 import type { Block, PlannedRow, ReportRow } from './report'
 import { DEBT, GENERAL, planCustomers, planSheet } from './report'
-import type { ManagerRow } from './rows'
-import type { IsoDate, Manager } from './types'
+import type { ManagerRow, ManagerTable } from './rows'
+import { byLastName } from './settings'
+import type { Diagnostic, IsoDate, Manager } from './types'
 import { managerFullName } from './types'
 import { formatDate, formatMoney } from './values'
 
@@ -12,10 +15,29 @@ export interface ManagerCopy {
   rows: ManagerRow[]
 }
 
-/** Сообщение этапа для лога. */
-export interface Diagnostic {
-  level: 'info' | 'warn' | 'error'
-  text: string
+/** Этап B: исправленная копия каждого менеджера, менеджеры по алфавиту фамилий. Копии нет — менеджер не попадёт в отчёты. */
+export function findCopies(managers: Manager[], folder: Folder): { found: { manager: Manager; file: string }[]; diagnostics: Diagnostic[] } {
+  const found: { manager: Manager; file: string }[] = []
+  const diagnostics: Diagnostic[] = []
+  for (const manager of byLastName(managers)) {
+    const f = matchFile(folder, manager.lastName, `${managerFullName(manager)}, исправленная копия`)
+    if (f.ok) found.push({ manager, file: f.name })
+    else diagnostics.push({ level: 'warn', text: `${f.error} Менеджер не попадёт в отчёты.` })
+  }
+  return { found, diagnostics }
+}
+
+/** Таблица исправленной копии → заказы для отчётов. Нет обязательных колонок — менеджер пропущен; похожие названия — предупреждение. */
+export function copyFromTable(manager: Manager, table: ManagerTable): { copy: ManagerCopy | null; diagnostics: Diagnostic[] } {
+  const name = managerFullName(manager)
+  if (table.headers.missing.length) {
+    const cols = table.headers.missing.map((d) => `«${d.title}»`).join(', ')
+    return { copy: null, diagnostics: [{ level: 'error', text: `${name}: в копии нет колонок ${cols}. Менеджер пропущен.` }] }
+  }
+  return {
+    copy: { manager, rows: table.rows },
+    diagnostics: table.headers.proposals.map((p) => ({ level: 'warn', text: `${name}: колонка «${p.from}» принята за «${p.to}».` })),
+  }
 }
 
 /** Оба листа одного отчёта: «Дебиторка…» и «ЗАКАЗЧИКИ ИТОГО ДЗ». */

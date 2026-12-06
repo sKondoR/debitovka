@@ -1,9 +1,9 @@
 import type { SessionState } from '../application/session'
-import type { Settings } from '../domain/types'
+import type { LogLevel, Settings } from '../domain/types'
 
 export interface LogLine {
   ts: string
-  level: 'info' | 'warn' | 'error' | 'done'
+  level: LogLevel
   text: string
 }
 

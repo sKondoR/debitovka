@@ -3,33 +3,32 @@ import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
 import type { Letter } from '../domain/letters'
+import { resultNames } from '../domain/files'
 import { renderLetter } from '../domain/letters'
 import { DEBT, GENERAL } from '../domain/report'
 import type { ManagerTable } from '../domain/rows'
 import { managerTable, oneCTable } from '../domain/rows'
-import { byLastName } from '../domain/settings'
+import { mappingMemory, missingRates } from '../domain/settings'
+import { checkLog, greyLog, pairFiles } from '../domain/stage-a'
 import type { ManagerCopy } from '../domain/stage-b'
-import { planStageB } from '../domain/stage-b'
-import type { Manager, Mapping, Settings } from '../domain/types'
+import { copyFromTable, findCopies, planStageB } from '../domain/stage-b'
+import type { Diagnostic, LogLevel, Manager, Mapping, Settings } from '../domain/types'
 import { managerFullName } from '../domain/types'
 import { formatDate } from '../domain/values'
-import { findBySurname, startsWithSurname, xlsxFiles } from '../infra/files'
+import { readFolder } from '../infra/files'
 import { readSheet, writeManagerCopy, writeReport } from '../infra/xlsx'
 
-export type LogLevel = 'info' | 'warn' | 'error' | 'done'
 export type Log = (level: LogLevel, text: string) => void
+
+const logAll = (log: Log, list: Diagnostic[]) => {
+  for (const d of list) log(d.level, d.text)
+}
 
 /** Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — копии, отчёты ОБЩАЯ и ДЗ, лог. */
 export function resultsFolder(s: Settings) {
-  const date = formatDate(s.reportDate)
-  const dir = join(s.paths.resultsDir, date)
-  return {
-    dir,
-    copies: join(dir, 'менеджеры'),
-    general: join(dir, `ОБЩАЯ ДЗ ${date}.xlsx`),
-    debt: join(dir, `ДЗ ${date}.xlsx`),
-    log: join(dir, 'лог.txt'),
-  }
+  const n = resultNames(s.reportDate)
+  const dir = join(s.paths.resultsDir, n.dir)
+  return { dir, copies: join(dir, n.copies), general: join(dir, n.general), debt: join(dir, n.debt), log: join(dir, n.log) }
 }
 
 async function isDir(p: string) {
@@ -55,11 +54,6 @@ async function requireDirs(pairs: [string, string][]) {
   }
 }
 
-/** Файлы в папке, для которых нет карточки менеджера. */
-async function orphanFiles(dir: string, managers: Manager[]) {
-  return (await xlsxFiles(dir)).filter((n) => !managers.some((m) => startsWithSurname(n, m.lastName)))
-}
-
 /** Проверка одного менеджера, готовая к одобрению. */
 export interface Prepared {
   manager: Manager
@@ -75,34 +69,24 @@ export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
     [s.paths.oneCDir, 'папка выгрузок 1С'],
   ])
   if (s.managers.length === 0) throw new Error('Нет ни одного менеджера (вкладка «Менеджеры»).')
-  const memory = s.rules.rememberMappings ? s.mappings : []
+  const memory = mappingMemory(s)
   log('info', `Проверка файлов менеджеров на ${formatDate(s.reportDate)}.`)
 
-  for (const n of await orphanFiles(s.paths.managersDir, s.managers)) log('warn', `Файл «${n}» в папке менеджеров: нет карточки менеджера с такой фамилией.`)
-  for (const n of await orphanFiles(s.paths.oneCDir, s.managers)) log('warn', `Файл «${n}» в папке 1С: нет карточки менеджера с такой фамилией.`)
+  const { pairs, diagnostics } = pairFiles(s.managers, { managers: await readFolder(s.paths.managersDir), oneC: await readFolder(s.paths.oneCDir) })
+  logAll(log, diagnostics)
 
   const out: Prepared[] = []
-  for (const manager of byLastName(s.managers)) {
-    const name = managerFullName(manager)
-    const mf = await findBySurname(s.paths.managersDir, manager.lastName, `${name}, файл менеджера`)
-    const cf = await findBySurname(s.paths.oneCDir, manager.lastName, `${name}, выгрузка 1С`)
-    if (!mf.ok || !cf.ok) {
-      for (const r of [mf, cf]) if (!r.ok) log('warn', `${r.error} Менеджер пропущен.`)
-      continue
-    }
+  for (const files of pairs) {
+    const { manager } = files
+    const managerPath = join(s.paths.managersDir, files.managerFile)
     try {
-      const mt = managerTable(await readSheet(mf.path), memory)
-      const ct = oneCTable(await readSheet(cf.path), memory, s.rules.greyFont)
+      const mt = managerTable(await readSheet(managerPath), memory)
+      const ct = oneCTable(await readSheet(join(s.paths.oneCDir, files.oneCFile)), memory, s.rules.greyFont)
       const check = checkManager({ manager, managerTable: mt, oneCTable: ct, kopeckThreshold: s.rules.kopeckThreshold, memory })
-      if (check.errors.length) {
-        for (const e of check.errors) log('error', `${name}: ${e} Менеджер пропущен.`)
-        continue
-      }
-      for (const n of check.notices) log(n.level, `${name}: ${n.text}`)
-      log('info', `${name}: ${mf.name} + ${cf.name} — предложений ${check.proposals.length}, не включено заказов ${check.missing.length}.`)
-      out.push({ manager, managerFile: { path: mf.path, name: mf.name }, table: mt, check })
+      logAll(log, checkLog(check, files))
+      if (!check.errors.length) out.push({ manager, managerFile: { path: managerPath, name: files.managerFile }, table: mt, check })
     } catch (err) {
-      log('error', `${name}: не удалось прочитать файлы: ${(err as Error).message}`)
+      log('error', `${managerFullName(manager)}: не удалось прочитать файлы: ${(err as Error).message}`)
     }
   }
   log('done', `Проверка готова: менеджеров ${out.length} из ${s.managers.length}. Отметьте решения и нажмите «Одобрить выбранное».`)
@@ -136,16 +120,7 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
     if (Object.keys(edit.sections).length) letters.push(renderLetter(s.letters, { stage: 'A', manager: p.manager, reportDate: s.reportDate, sections: edit.sections }))
   }
 
-  // Отчёт о серых строках 1С: они пропущены во всех задачах.
-  let total = 0
-  for (const p of prepared) {
-    const grey = p.check.grey
-    total += grey.length
-    if (!grey.length) continue
-    log('info', `${managerFullName(p.manager)}: серых строк 1С пропущено ${grey.length}.`)
-    for (const g of grey) log(g.inManagerFile ? 'warn' : 'info', `  ${g.number || 'без номера'} — ${g.client || 'без клиента'}${g.inManagerFile ? ' — есть в файле менеджера' : ''}`)
-  }
-  log('info', `Серых строк 1С пропущено всего: ${total}.`)
+  logAll(log, greyLog(prepared.map((p) => p.check)))
   log('done', `Этап A завершён. Копии: ${dir}. Писем: ${letters.length}.`)
   return { letters, remember }
 }
@@ -183,32 +158,24 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
     if (!p) throw new Error(`Не указан ${what} (вкладка «Конфиг»).`)
     if (!(await isFile(p))) throw new Error(`Не найден ${what}: ${p}`)
   }
-  for (const c of ['USD', 'EUR', 'CNY'] as const) if (s.rates[c] === null) log('warn', `Курс ${c} не задан: формулы с ним дадут 0.`)
+  for (const c of missingRates(s.rates)) log('warn', `Курс ${c} не задан: формулы с ним дадут 0.`)
   log('info', `Сборка отчётов на ${formatDate(s.reportDate)} из ${folder.copies}.`)
 
+  const { found, diagnostics } = findCopies(s.managers, await readFolder(folder.copies))
+  logAll(log, diagnostics)
   const copies: ManagerCopy[] = []
-  for (const manager of byLastName(s.managers)) {
-    const name = managerFullName(manager)
-    const f = await findBySurname(folder.copies, manager.lastName, `${name}, исправленная копия`)
-    if (!f.ok) {
-      log('warn', `${f.error} Менеджер не попадёт в отчёты.`)
-      continue
-    }
+  for (const { manager, file } of found) {
     try {
-      const table = managerTable(await readSheet(f.path), [])
-      if (table.headers.missing.length) {
-        log('error', `${name}: в копии нет колонок ${table.headers.missing.map((d) => `«${d.title}»`).join(', ')}. Менеджер пропущен.`)
-        continue
-      }
-      for (const p of table.headers.proposals) log('warn', `${name}: колонка «${p.from}» принята за «${p.to}».`)
-      copies.push({ manager, rows: table.rows })
+      const res = copyFromTable(manager, managerTable(await readSheet(join(folder.copies, file)), []))
+      logAll(log, res.diagnostics)
+      if (res.copy) copies.push(res.copy)
     } catch (err) {
-      log('error', `${name}: не удалось прочитать копию: ${(err as Error).message}`)
+      log('error', `${managerFullName(manager)}: не удалось прочитать копию: ${(err as Error).message}`)
     }
   }
 
   const plan = planStageB(copies, s.reportDate)
-  for (const d of plan.diagnostics) log(d.level, d.text)
+  logAll(log, plan.diagnostics)
   const common = { rates: s.rates, reportDate: s.reportDate, fills: s.rules.currencyFill }
   await writeReport({ ...common, template: s.paths.templateGeneral, dest: folder.general, layout: GENERAL, ...plan.general })
   log('done', `Сохранён ${folder.general}.`)

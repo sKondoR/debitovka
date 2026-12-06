@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { DEFAULT_LETTERS, SECTION_KEYS, SECTIONS } from '../domain/letters'
+import { isHexColor, missingRates } from '../domain/settings'
 import type { Currency, Settings } from '../domain/types'
 import { CURRENCIES } from '../domain/types'
 import { num } from '../domain/values'
@@ -153,7 +154,7 @@ function Rates({ settings, onChange }: Props) {
           ))}
         </div>
       </div>
-      {Object.values(settings.rates).some((v) => v === null) && <p className="warning">Не все курсы заполнены: формулы с пустым курсом дадут 0.</p>}
+      {missingRates(settings.rates).length > 0 && <p className="warning">Не все курсы заполнены: формулы с пустым курсом дадут 0.</p>}
     </div>
   )
 }
@@ -164,7 +165,7 @@ const CURRENCY_NAMES: Record<Currency, string> = { RUB: 'Рубли', USD: 'USD'
 function Rules({ settings, onChange }: Props) {
   const rules = settings.rules
   const setRules = (patch: Partial<Settings['rules']>) => onChange({ ...settings, rules: { ...rules, ...patch } })
-  const validGrey = /^#?[0-9a-f]{6}$/i.test(rules.greyFont)
+  const validGrey = isHexColor(rules.greyFont)
   return (
     <div className="form-grid">
       <div className="field">

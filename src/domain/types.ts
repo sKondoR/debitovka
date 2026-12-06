@@ -39,7 +39,15 @@ export interface Mapping {
   to: string
 }
 
-export type SectionKey = 'paid' | 'shipDate' | 'missing' | 'dupes' | 'plan' | 'pay1C'
+export type LogLevel = 'info' | 'warn' | 'error' | 'done'
+
+/** Сообщение для лога: domain решает, что сообщить, application пишет это в лог. */
+export interface Diagnostic {
+  level: LogLevel
+  text: string
+}
+
+export type SectionKey ='paid' | 'shipDate' | 'missing' | 'dupes' | 'plan' | 'pay1C'
 
 export interface LetterTemplates {
   subject: string

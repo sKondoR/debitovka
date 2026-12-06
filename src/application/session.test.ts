@@ -4,9 +4,8 @@ import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { defaultSettings } from '../domain/settings'
-import type { Settings } from '../domain/types'
+import type { LogLevel, Settings } from '../domain/types'
 import { createSession } from './session'
-import type { LogLevel } from './stages'
 import { resultsFolder } from './stages'
 
 const REFS = join(process.cwd(), 'refs files')

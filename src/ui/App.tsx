@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { newMappings } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
+import { formatDate } from '../domain/values'
 import { appApi, errorText } from './app-api'
 import { ConfigPage } from './ConfigPage'
 import { Icon, type IconName } from './Icon'
@@ -87,7 +88,7 @@ export function App() {
         {settings && (
           <div className="side-card">
             <span className="muted">Дата отчёта</span>
-            <span className="side-card-value">{settings.reportDate.split('-').reverse().join('.')}</span>
+            <span className="side-card-value">{formatDate(settings.reportDate)}</span>
           </div>
         )}
       </aside>
