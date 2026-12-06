@@ -102,6 +102,8 @@ export interface PlannedRow {
   planWarn?: boolean
   /** Подсветить «Дата оплаты (1С)»: менеджер с ручной проверкой. */
   manualPay1C?: boolean
+  /** Подсветить «Дата оплаты (1С)»: даты нет, клиент уточняет у менеджера. */
+  pay1CWarn?: boolean
 }
 
 export interface Block {
@@ -170,7 +172,14 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
         [L.comment]: row.comment || null,
       }
       if (L.pay1C) cells[L.pay1C] = row.pay1C ? { date: row.pay1C } : null
-      out.push({ kind: 'data', cells, currency: c, planWarn: row.plan.kind !== 'date', manualPay1C: block.manualPay1C && L.pay1C !== null })
+      out.push({
+        kind: 'data',
+        cells,
+        currency: c,
+        planWarn: row.plan.kind !== 'date',
+        manualPay1C: block.manualPay1C && L.pay1C !== null,
+        pay1CWarn: L.pay1C !== null && row.pay1C === null,
+      })
       r++
     }
 
@@ -286,16 +295,16 @@ export function planCustomers(blocks: Block[], L: Layout, sheet: PlannedRow[]): 
 }
 
 /**
- * Отбор строк ДЗ: отгружено (есть дата реализации) и оплата просрочена на дату отчёта.
- * Пустая дата оплаты или текст в ней — строка остаётся с предупреждением.
- * Внутри блока — по дате реализации, от старых к новым.
+ * Отбор строк ДЗ: отгружено (есть дата реализации) и «Дата платежа (1С)» не позже даты отчёта.
+ * Пустая «Дата платежа (1С)» — строка остаётся с предупреждением: клиент уточняет дату у менеджера.
+ * «Дата оплаты (план)» на отбор не влияет. Внутри блока — по дате реализации, от старых к новым.
  */
 export function debtBlocks(blocks: Block[], reportDate: IsoDate): Block[] {
   return blocks
     .map((b) => ({
       ...b,
       rows: b.rows
-        .filter((r) => r.shipDate !== null && (r.plan.kind !== 'date' || r.plan.date <= reportDate))
+        .filter((r) => r.shipDate !== null && (r.pay1C === null || r.pay1C <= reportDate))
         .sort((a, b2) => a.shipDate!.localeCompare(b2.shipDate!)),
     }))
     .filter((b) => b.rows.length > 0)
@@ -303,17 +312,30 @@ export function debtBlocks(blocks: Block[], reportDate: IsoDate): Block[] {
 
 const money = (n: number | null) => (n === null ? '—' : n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
+const debtText = (r: ManagerRow) => money(r.invoice !== null && r.paid !== null ? r.invoice - r.paid : r.invoice)
+
+/** Дата оплаты (план) пустая, текстом или уже прошла на дату отчёта: у менеджера нужна новая. */
+export const needsNewPlan = (r: ManagerRow, reportDate: IsoDate) => r.plan.kind !== 'date' || r.plan.date <= reportDate
+
 /** Раздел письма этапа B: нужна новая дата оплаты (план). */
-export function planSection(block: Block): SectionTable {
+export function planSection(rows: ManagerRow[]): SectionTable {
   return {
     columns: ['№ заказа', 'Заказчик', 'Валюта', 'ДЗ по счету', 'Дата последней реализации', 'Дата оплаты (план)'],
-    rows: block.rows.map((r) => [
+    rows: rows.map((r) => [
       r.number,
       r.customer,
       r.currencyRaw,
-      money(r.invoice !== null && r.paid !== null ? r.invoice - r.paid : r.invoice),
+      debtText(r),
       r.shipDate ? formatDate(r.shipDate) : '—',
       r.plan.kind === 'date' ? formatDate(r.plan.date) : r.plan.kind === 'text' ? r.plan.text : 'нет',
     ]),
+  }
+}
+
+/** Раздел письма этапа B: нет «Даты платежа (1С)». */
+export function pay1CSection(rows: ManagerRow[]): SectionTable {
+  return {
+    columns: ['№ заказа', 'Заказчик', 'Валюта', 'ДЗ по счету', 'Дата последней реализации'],
+    rows: rows.map((r) => [r.number, r.customer, r.currencyRaw, debtText(r), r.shipDate ? formatDate(r.shipDate) : '—']),
   }
 }

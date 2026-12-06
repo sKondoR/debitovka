@@ -183,9 +183,9 @@ describe('этап B', () => {
       managerName: 'Иванов Иван',
       manualPay1C: false,
       rows: [
-        mrow(2, 'А-1', { shipDate: '2026-11-20', plan: { kind: 'date', date: '2026-12-01' } }),
+        mrow(2, 'А-1', { shipDate: '2026-11-20', pay1C: '2026-12-05', plan: { kind: 'date', date: '2026-12-20' } }),
         mrow(3, 'А-2', { currency: 'USD', currencyRaw: 'USD', shipDate: '2026-10-01', plan: { kind: 'text', text: 'иск выигран' } }),
-        mrow(4, 'А-3', { shipDate: '2026-11-01', plan: { kind: 'date', date: '2026-12-10' } }),
+        mrow(4, 'А-3', { shipDate: '2026-11-01', pay1C: '2026-12-10', plan: { kind: 'date', date: '2026-12-01' } }),
         mrow(5, 'А-4', { plan: { kind: 'date', date: '2026-12-01' } }),
       ],
     },
@@ -204,12 +204,15 @@ describe('этап B', () => {
     expect(rows.find((r) => r.kind === 'grand' && r.currency === 'CNY')!.cells.E).toEqual({ formula: '0' })
   })
 
-  it('ДЗ: только отгруженные и просроченные, по дате реализации', () => {
+  it('ДЗ: отгруженные, дата платежа (1С) не позже даты отчёта или пустая; план не влияет', () => {
     const dz = debtBlocks(blocks, '2026-12-05')
+    // А-3: платёж 1С 10.12 — позже даты отчёта, удалён, хотя план 01.12 прошёл. А-1: платёж 05.12 — оставлен, хотя план 20.12.
     expect(dz[0]!.rows.map((r) => r.number)).toEqual(['А-2', 'А-1'])
     const sheet = planSheet(dz, DEBT)
     expect(sheet[0]!.cells.H).toEqual({ formula: 'G2*$L$1' })
     expect(sheet[0]!.planWarn).toBe(true)
+    expect(sheet[0]!.pay1CWarn).toBe(true)
+    expect(sheet[1]!.pay1CWarn).toBe(false)
   })
 
   it('ЗАКАЗЧИКИ ИТОГО ДЗ: SUMIFS по первому листу', () => {

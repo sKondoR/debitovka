@@ -7,10 +7,11 @@ export const SECTION_TITLES: Record<SectionKey, string> = {
   missing: 'Не включены',
   dupes: 'Повторяющиеся заказы',
   plan: 'Нужна новая дата оплаты',
+  pay1C: 'Нет даты платежа (1С)',
 }
 
 /** Порядок разделов в письме. */
-const ORDER: SectionKey[] = ['paid', 'shipDate', 'missing', 'dupes', 'plan']
+const ORDER: SectionKey[] = ['paid', 'shipDate', 'missing', 'dupes', 'plan', 'pay1C']
 
 export const DEFAULT_LETTERS: LetterTemplates = {
   subject: 'Дебиторка на {дата_отчёта}: вопросы по вашему файлу',
@@ -21,6 +22,7 @@ export const DEFAULT_LETTERS: LetterTemplates = {
     missing: 'В 1С эти заказы отгружены, но не оплачены, а в вашем файле их нет. Пожалуйста, добавьте их или поясните:\n{таблица}',
     dupes: 'Эти номера заказов повторяются в файле. Пожалуйста, проверьте:\n{таблица}',
     plan: 'По этим заказам дата оплаты (план) не указана или уже прошла. Пришлите, пожалуйста, новые даты оплаты:\n{таблица}',
+    pay1C: 'По этим отгруженным заказам не указана дата платежа (1С). Пришлите, пожалуйста, даты платежа:\n{таблица}',
   },
 }
 

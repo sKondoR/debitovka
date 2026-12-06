@@ -7,7 +7,7 @@ import { MANAGER_COLUMNS, matchHeaders, ONEC_COLUMNS } from '../domain/columns'
 import type { Letter } from '../domain/letters'
 import { renderLetter } from '../domain/letters'
 import type { Block } from '../domain/report'
-import { DEBT, debtBlocks, GENERAL, planCustomers, planSection, planSheet } from '../domain/report'
+import { DEBT, debtBlocks, GENERAL, needsNewPlan, pay1CSection, planCustomers, planSection, planSheet } from '../domain/report'
 import { managerRows, oneCRows } from '../domain/rows'
 import { byLastName } from '../domain/settings'
 import type { Manager, Mapping, Settings } from '../domain/types'
@@ -258,11 +258,15 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
     reportDate: s.reportDate,
     fills: s.rules.currencyFill,
   })
-  log('done', `Сохранён ${debtPath}. Просроченных заказов: ${dz.reduce((n, b) => n + b.rows.length, 0)}.`)
+  log('done', `Сохранён ${debtPath}. Заказов в ДЗ: ${dz.reduce((n, b) => n + b.rows.length, 0)}.`)
 
   const letters: Letter[] = []
   for (const b of dz) {
-    for (const r of b.rows) if (r.plan.kind !== 'date') log('warn', `${b.managerName}: заказ ${r.number} — дата оплаты (план) ${r.plan.kind === 'text' ? `«${r.plan.text}»` : 'не указана'}. Строка оставлена в ДЗ.`)
+    for (const r of b.rows) if (r.plan.kind !== 'date') log('warn', `${b.managerName}: заказ ${r.number} — дата оплаты (план) ${r.plan.kind === 'text' ? `«${r.plan.text}»` : 'не указана'}.`)
+    const noPay1C = b.rows.filter((r) => r.pay1C === null)
+    for (const r of noPay1C) log('warn', `${b.managerName}: заказ ${r.number} — нет «Даты платежа (1С)». Строка оставлена в ДЗ, уточните дату у менеджера (раздел в письме).`)
+    const plan = b.rows.filter((r) => needsNewPlan(r, s.reportDate))
+    if (!plan.length && !noPay1C.length) continue
     if (b.manualPay1C) {
       log('warn', `${b.managerName}: проверьте «Дату оплаты (1С)» вручную у заказов: ${b.rows.map((r) => r.number).join(', ')}.`)
     }
@@ -275,10 +279,10 @@ export async function buildReports(s: Settings, log: Log): Promise<{ letters: Le
         firstName: manager.firstName,
         email: manager.email,
         reportDate: date,
-        sections: { plan: planSection(b) },
+        sections: { plan: planSection(plan), pay1C: pay1CSection(noPay1C) },
       }),
     )
   }
-  log('done', `Этап B завершён. Писем о дате оплаты: ${letters.length}.`)
+  log('done', `Этап B завершён. Писем менеджерам: ${letters.length}.`)
   return { letters, files: [generalPath, debtPath] }
 }

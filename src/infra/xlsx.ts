@@ -177,6 +177,7 @@ function styleRow(ws: ExcelJS.Worksheet, r: number, p: PlannedRow, L: Layout, fi
       if (hex) fill(sumCols, solid(argb(hex)))
       if (p.planWarn) fill([L.plan], PLAN_WARN)
       if (p.manualPay1C && L.pay1C) fill([L.pay1C], MANUAL)
+      if (p.pay1CWarn && L.pay1C) fill([L.pay1C], PLAN_WARN)
       break
     }
     case 'total':

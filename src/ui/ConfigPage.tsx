@@ -31,7 +31,7 @@ export function ConfigPage(props: Props) {
     paths: `${pathsFilled} из 5`,
     rates: `курсов ${ratesFilled} из 3`,
     rules: s.rules.rememberMappings ? 'память вкл.' : 'память выкл.',
-    letters: 'шаблонов 6',
+    letters: 'шаблонов 7',
   }
 
   return (
@@ -253,7 +253,7 @@ function Rules({ settings, onChange }: Props) {
   )
 }
 
-const SECTIONS: SectionKey[] = ['paid', 'shipDate', 'missing', 'dupes', 'plan']
+const SECTIONS: SectionKey[] = ['paid', 'shipDate', 'missing', 'dupes', 'plan', 'pay1C']
 
 function Letters({ settings, onChange }: Props) {
   const l = settings.letters

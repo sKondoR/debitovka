@@ -45,7 +45,7 @@ export interface Mapping {
   to: string
 }
 
-export type SectionKey = 'paid' | 'shipDate' | 'missing' | 'dupes' | 'plan'
+export type SectionKey = 'paid' | 'shipDate' | 'missing' | 'dupes' | 'plan' | 'pay1C'
 
 export interface LetterTemplates {
   subject: string
