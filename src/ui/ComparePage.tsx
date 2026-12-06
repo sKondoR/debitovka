@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CompareView, ManualReports, ReportCompare } from '../application/compare'
-import type { SheetCompare } from '../domain/compare'
-import { compareSummary, showValue } from '../domain/compare'
+import type { RowDiff, SheetCompare } from '../domain/compare'
+import { compareSummary, showValue, withoutComputed } from '../domain/compare'
 import type { ReportKey } from '../domain/files'
 import { REPORTS, resultNames } from '../domain/files'
 import type { IsoDate, Settings } from '../domain/types'
@@ -14,11 +14,21 @@ import { InSlot } from './slots'
 /** Сколько строк с различиями показывать на лист сразу: длинный список раскрывается кнопкой. */
 const FIRST_ROWS = 300
 
-function SheetDiff({ sheet }: { sheet: SheetCompare }) {
+/** Где строка в файлах: «строка 8», «строка 8 у приложения, 7 в вашем файле» или только в одном файле. */
+function rowPlace(r: RowDiff): string {
+  if (r.manualRow === null) return `строка ${r.appRow} есть только в отчёте приложения, в вашем файле её нет`
+  if (r.appRow === null) return `строка ${r.manualRow} есть только в вашем файле, в отчёте приложения её нет`
+  return r.appRow === r.manualRow ? `строка ${r.appRow}` : `строка ${r.appRow} у приложения, ${r.manualRow} в вашем файле`
+}
+
+/** Адрес ячейки в Excel: «J2». */
+const cellRef = (col: number, row: number | null) => `${colLetter(col)}${row}`
+
+function SheetDiff({ sheet, showComputed }: { sheet: SheetCompare; showComputed: boolean }) {
   const n = compareSummary([sheet])
   const [all, setAll] = useState(false)
-  const shown = all ? sheet.rows : sheet.rows.slice(0, FIRST_ROWS)
-  const column = (col: number) => [colLetter(col), sheet.headers[col - 1]].filter(Boolean).join(' · ')
+  const rows = showComputed ? sheet.rows : withoutComputed(sheet.rows)
+  const shown = all ? rows : rows.slice(0, FIRST_ROWS)
   return (
     <div className="group">
       <div className="row">
@@ -26,7 +36,8 @@ function SheetDiff({ sheet }: { sheet: SheetCompare }) {
         <span className="chip">
           строк: приложение {sheet.appRows}, ваш файл {sheet.manualRows}
         </span>
-        {n.cells > 0 && <span className="chip chip-failed">ячеек с различиями {n.cells}</span>}
+        {n.cells > n.computed && <span className="chip chip-failed">правок в ячейках {n.cells - n.computed}</span>}
+        {n.computed > 0 && <span className="chip">пересчёт формул {n.computed}</span>}
         {n.onlyApp > 0 && <span className="chip chip-paused">строк только у приложения {n.onlyApp}</span>}
         {n.onlyManual > 0 && <span className="chip chip-paused">строк только в вашем файле {n.onlyManual}</span>}
         {sheet.rows.length === 0 && <span className="chip chip-done">различий нет</span>}
@@ -35,42 +46,46 @@ function SheetDiff({ sheet }: { sheet: SheetCompare }) {
         <table className="table compare-table">
           <thead>
             <tr>
-              <th>Строка приложения</th>
-              <th>Строка вашего файла</th>
-              <th>Строка</th>
               <th>Колонка</th>
+              <th>Ячейка приложения</th>
               <th>Приложение</th>
+              <th>Ячейка вашего файла</th>
               <th>Ваш файл</th>
             </tr>
           </thead>
-          <tbody>
-            {shown.flatMap((r) =>
-              r.cells.length === 0
-                ? [
-                    <tr key={`${r.appRow}-${r.manualRow}`} className="is-missing">
-                      <td>{r.appRow ?? '—'}</td>
-                      <td>{r.manualRow ?? '—'}</td>
-                      <td>{r.label}</td>
-                      <td colSpan={3}>{r.manualRow === null ? 'Строки нет в вашем файле' : 'Строки нет в отчёте приложения'}</td>
-                    </tr>,
-                  ]
-                : r.cells.map((c) => (
-                    <tr key={`${r.appRow}-${r.manualRow}-${c.col}`}>
-                      <td>{r.appRow}</td>
-                      <td>{r.manualRow}</td>
-                      <td>{r.label}</td>
-                      <td>{column(c.col)}</td>
-                      <td>{showValue(c.app)}</td>
-                      <td>{showValue(c.manual)}</td>
-                    </tr>
-                  )),
-            )}
-          </tbody>
+          {/* Строка отчёта — группа: шапка с ключом и номерами строк, под ней её ячейки с различиями. */}
+          {shown.map((r) => (
+            <tbody key={`${r.appRow}-${r.manualRow}`} className={r.cells.length ? 'row-group' : 'row-group is-missing'}>
+              <tr className="row-head">
+                <td colSpan={5}>
+                  <span className="row-label">{r.label}</span>
+                  <span className="small muted">{rowPlace(r)}</span>
+                </td>
+              </tr>
+              {r.cells.map((c) => (
+                <tr key={c.col} className={c.computed ? 'is-computed' : undefined}>
+                  <td>
+                    {sheet.headers[c.col - 1] || '—'}
+                    {c.computed && (
+                      <span className="chip" title="Формула в обоих файлах: значение пересчитано из других ячеек.">
+                        формула
+                      </span>
+                    )}
+                  </td>
+                  <td className="cell-ref">{cellRef(c.col, r.appRow)}</td>
+                  <td>{showValue(c.app)}</td>
+                  <td className="cell-ref">{cellRef(c.col, r.manualRow)}</td>
+                  <td>{showValue(c.manual)}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
         </table>
       )}
-      {shown.length < sheet.rows.length && (
+      {rows.length === 0 && sheet.rows.length > 0 && <p className="muted small">Правок нет: различия только в пересчёте формул. Чтобы их увидеть, включите «Показывать пересчёт формул».</p>}
+      {shown.length < rows.length && (
         <p className="muted small">
-          Показаны первые {FIRST_ROWS} строк из {sheet.rows.length}.{' '}
+          Показаны первые {FIRST_ROWS} строк из {rows.length}.{' '}
           <button className="link" onClick={() => setAll(true)}>
             Показать все
           </button>
@@ -80,7 +95,7 @@ function SheetDiff({ sheet }: { sheet: SheetCompare }) {
   )
 }
 
-function ReportResult({ report }: { report: ReportCompare }) {
+function ReportResult({ report, showComputed }: { report: ReportCompare; showComputed: boolean }) {
   return (
     <section className="card">
       <div className="card-head">
@@ -98,7 +113,7 @@ function ReportResult({ report }: { report: ReportCompare }) {
         </p>
       ))}
       {report.result?.sheets.map((s) => (
-        <SheetDiff key={s.name} sheet={s} />
+        <SheetDiff key={s.name} sheet={s} showComputed={showComputed} />
       ))}
     </section>
   )
@@ -112,6 +127,7 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
   const [error, setError] = useState<string | null>(null)
   // Итог относится к выбранным файлам и дате отчёта: при смене даты он скрывается, при смене файла — сбрасывается.
   const [result, setResult] = useState<{ date: IsoDate; view: CompareView } | null>(null)
+  const [showComputed, setShowComputed] = useState(true)
   const view = result?.date === s.reportDate ? result.view : null
 
   /** Выбор файла отчёта; null — не сверять этот отчёт. */
@@ -160,10 +176,8 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
         <div className="form-grid">
           {REPORTS.map((r) => (
             <div className="field" key={r.key}>
-              <span className="field-head">
-                {r.title}
-                <span className="muted small">с отчётом приложения «{resultNames(s.reportDate)[r.key]}»</span>
-              </span>
+              <span className="field-head">{r.title}</span>
+              <span className="muted small">с отчётом приложения «{resultNames(s.reportDate)[r.key]}»</span>
               <div className="row">
                 <input readOnly value={manual[r.key] ?? ''} placeholder="Файл не выбран — не сверяется" title={manual[r.key]} />
                 <button
@@ -194,6 +208,13 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
             {busy === 'mark' ? 'Крашу…' : 'Покрасить различия в копиях'}
           </button>
           <Help topic="compare.mark" />
+          {view && (
+            <label className="check">
+              <input type="checkbox" checked={showComputed} onChange={(e) => setShowComputed(e.target.checked)} />
+              Показывать пересчёт формул
+              <Help topic="compare.computed" />
+            </label>
+          )}
         </div>
         {error && <div className="error">{error}</div>}
         {view && view.files.length > 0 && (
@@ -211,7 +232,7 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
       </section>
 
       {view?.reports.map((r) => (
-        <ReportResult key={r.title} report={r} />
+        <ReportResult key={r.title} report={r} showComputed={showComputed} />
       ))}
     </div>
   )

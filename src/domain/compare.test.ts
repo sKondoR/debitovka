@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareBooks, compareLog, sameValue, showValue } from './compare'
+import { compareBooks, compareLog, withoutComputed, sameValue, showValue } from './compare'
 import { DEBT, GENERAL, type Layout } from './report'
 import type { BookSheet } from './types'
 
@@ -44,13 +44,44 @@ describe('сверка: строки', () => {
     expect(s.appRows).toBe(3)
     expect(s.manualRows).toBe(4)
     expect(s.rows).toEqual([
-      { appRow: 3, manualRow: 4, label: 'Иванов Иван · А-2 · Бета · руб.', cells: [{ col: 6, app: 0, manual: 100 }, { col: 7, app: 500, manual: 400 }] },
+      { appRow: 3, manualRow: 4, label: 'Иванов Иван · А-2 · Бета · руб.', cells: [{ col: 6, app: 0, manual: 100, computed: false }, { col: 7, app: 500, manual: 400, computed: false }] },
       { appRow: null, manualRow: 2, label: 'Иванов Иван · А-0 · Гамма · руб.', cells: [] },
     ])
     expect(r.marks.app).toEqual([{ sheet: 0, row: 3, cols: [6, 7] }])
     expect(r.marks.manual).toEqual([
       { sheet: 0, row: 4, cols: [6, 7] },
       { sheet: 0, row: 2, cols: [1, 2, 3, 4, 5, 6, 7] },
+    ])
+  })
+
+  it('формула в обоих файлах — пересчёт; число вместо формулы — правка', () => {
+    const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, { formula: 'E2-F2' }], ['Иванов Иван', 'ИТОГО:', null, 'руб.', { formula: 'SUM(E2)' }, { formula: 'SUM(F2)' }])
+    // Своя правка — F2; G2 и ИТОГО пересчитались по формулам. E3 — число вместо формулы: это правка.
+    const manual = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 300, { formula: 'E2-F2' }], ['Иванов Иван', 'ИТОГО:', null, 'руб.', 999, { formula: 'SUM(F2)' }])
+    const r = compareBooks(app, manual)
+    expect(r.sheets[0]!.rows.map((row) => row.cells.map((c) => [c.col, c.computed]))).toEqual([
+      [
+        [6, false],
+        [7, true],
+      ],
+      [
+        [5, false],
+        [6, true],
+      ],
+    ])
+    expect(compareLog('ОБЩАЯ', r)[0]!.text).toBe('Сверка ОБЩАЯ: различий в ячейках 4 (из них пересчёт формул 2), строк только у приложения 0, только в вашем файле 0.')
+  })
+
+  it('без пересчёта: строка только с пересчётом скрыта, строка без пары остаётся', () => {
+    const cell = (col: number, computed: boolean) => ({ col, app: 1, manual: 2, computed })
+    const rows = [
+      { appRow: 2, manualRow: 2, label: 'правка и пересчёт', cells: [cell(6, false), cell(7, true)] },
+      { appRow: 3, manualRow: 3, label: 'только пересчёт', cells: [cell(5, true)] },
+      { appRow: 4, manualRow: null, label: 'без пары', cells: [] },
+    ]
+    expect(withoutComputed(rows)).toEqual([
+      { ...rows[0], cells: [cell(6, false)] },
+      { ...rows[2], cells: [] },
     ])
   })
 
@@ -86,6 +117,6 @@ describe('сверка: строки', () => {
   it('на втором листе ключ — Менеджер и Заказчик', () => {
     const second = (sum: number): BookSheet => ({ name: 'ЗАКАЗЧИКИ ИТОГО ДЗ', cells: [['Менеджер', 'Заказчик', 'Оплата', 'Долг'], ['Иванов Иван', 'Альфа', 1, sum]] })
     const r = compareBooks([...book(), second(5)], [...book(), second(6)])
-    expect(r.sheets[1]!.rows).toEqual([{ appRow: 2, manualRow: 2, label: 'Иванов Иван · Альфа', cells: [{ col: 4, app: 5, manual: 6 }] }])
+    expect(r.sheets[1]!.rows).toEqual([{ appRow: 2, manualRow: 2, label: 'Иванов Иван · Альфа', cells: [{ col: 4, app: 5, manual: 6, computed: false }] }])
   })
 })
