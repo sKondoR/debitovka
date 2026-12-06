@@ -10,6 +10,16 @@ export interface GridRow {
   fontArgb: string | null
 }
 
+/** Ячейка книги для сверки: значение или формула. result — значение, которое сохранил Excel; нет его — формулу считает domain. */
+export type BookCell = CellValue | { formula: string; result?: CellValue }
+
+/** Лист книги для сверки без Excel. */
+export interface BookSheet {
+  name: string
+  /** Ячейки по строкам: cells[строка − 1][колонка − 1]. Пустые строки и ячейки могут отсутствовать. */
+  cells: BookCell[][]
+}
+
 export type Currency = 'RUB' | 'USD' | 'EUR' | 'CNY'
 export const CURRENCIES: Currency[] = ['RUB', 'USD', 'EUR', 'CNY']
 export const FOREIGN: Exclude<Currency, 'RUB'>[] = ['USD', 'EUR', 'CNY']

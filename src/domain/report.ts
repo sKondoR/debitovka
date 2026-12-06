@@ -272,6 +272,9 @@ export function planSheet(blocks: Block[], L: Layout): PlannedRow[] {
   return out
 }
 
+/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: колонки. По менеджеру и заказчику сверка связывает строки, суммы сверяет как числа. */
+export const CUSTOMERS = { manager: 'A', customer: 'B', paid: 'C', debt: 'D' }
+
 /** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: менеджер + уникальный заказчик, суммы — SUMIFS по первому листу. */
 export function planCustomers(blocks: Block[], L: Layout, sheet: PlannedRow[]): PlannedRow[] {
   const last = sheet.length + 1
@@ -286,13 +289,14 @@ export function planCustomers(blocks: Block[], L: Layout, sheet: PlannedRow[]): 
       if (!row.customer || seen.has(k)) continue
       seen.add(k)
       const r = out.length + 2
-      const ifs = (col: string, cur: string) => `SUMIFS(${ref(col)},${ref(L.manager)},A${r},${ref(L.customer)},B${r},${ref(L.currency)},"${cur}")`
+      const ifs = (col: string, cur: string) => `SUMIFS(${ref(col)},${ref(L.manager)},${CUSTOMERS.manager}${r},${ref(L.customer)},${CUSTOMERS.customer}${r},${ref(L.currency)},"${cur}")`
       const paid = [ifs(L.paid, CURRENCY_LABEL.RUB), ...FOREIGN.map((c) => `${ifs(L.paid, CURRENCY_LABEL[c])}*${rateRef(c)}`)].join('+')
       const debt = [ifs(L.debt, CURRENCY_LABEL.RUB), ...FOREIGN.map((c) => ifs(L.rub, CURRENCY_LABEL[c]))].join('+')
-      out.push({ kind: 'data', cells: { A: managerName, B: row.customer, C: f(paid), D: f(debt) } })
+      out.push({ kind: 'data', cells: { [CUSTOMERS.manager]: managerName, [CUSTOMERS.customer]: row.customer, [CUSTOMERS.paid]: f(paid), [CUSTOMERS.debt]: f(debt) } })
     }
   }
   const end = out.length + 1
-  out.push({ kind: 'subtotal', cells: { C: f(`SUBTOTAL(9,C2:C${end})`), D: f(`SUBTOTAL(9,D2:D${end})`) } })
+  const sub = (col: string) => f(`SUBTOTAL(9,${col}2:${col}${end})`)
+  out.push({ kind: 'subtotal', cells: { [CUSTOMERS.paid]: sub(CUSTOMERS.paid), [CUSTOMERS.debt]: sub(CUSTOMERS.debt) } })
   return out
 }

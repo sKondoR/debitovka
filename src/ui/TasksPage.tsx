@@ -6,7 +6,7 @@ import { missingRates } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import type { LogLine } from '../electron/api'
-import { appApi, errorText } from './app-api'
+import { appApi, errorText, fileName } from './app-api'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
@@ -295,7 +295,7 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
                 <li key={f}>
                   <button className="link" onClick={() => void appApi().openPath(f)}>
                     <Icon name="fileText" size={15} />
-                    {f.split(/[\\/]/).pop()}
+                    {fileName(f)}
                   </button>
                 </li>
               ))}

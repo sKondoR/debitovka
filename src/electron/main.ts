@@ -74,6 +74,7 @@ async function main() {
   ipcMain.handle('runCheck', guarded(session.check))
   ipcMain.handle('applyCheck', guarded(session.approve))
   ipcMain.handle('buildReports', guarded(session.build))
+  ipcMain.handle('compareReports', guarded(session.compare))
   ipcMain.handle(
     'openLetter',
     guarded(async (id: string) => {
