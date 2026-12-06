@@ -127,7 +127,7 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
   const [error, setError] = useState<string | null>(null)
   // Итог относится к выбранным файлам и дате отчёта: при смене даты он скрывается, при смене файла — сбрасывается.
   const [result, setResult] = useState<{ date: IsoDate; view: CompareView } | null>(null)
-  const [showComputed, setShowComputed] = useState(true)
+  const [showComputed, setShowComputed] = useState(false)
   const view = result?.date === s.reportDate ? result.view : null
 
   /** Выбор файла отчёта; null — не сверять этот отчёт. */
@@ -209,8 +209,8 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
           </button>
           <Help topic="compare.mark" />
           {view && (
-            <label className="check">
-              <input type="checkbox" checked={showComputed} onChange={(e) => setShowComputed(e.target.checked)} />
+            <label className="check switch-label">
+              <input type="checkbox" role="switch" className="switch" checked={showComputed} onChange={(e) => setShowComputed(e.target.checked)} />
               Показывать пересчёт формул
               <Help topic="compare.computed" />
             </label>
