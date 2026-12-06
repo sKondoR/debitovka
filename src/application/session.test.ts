@@ -4,11 +4,14 @@ import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { evaluateBook, isFormula } from '../domain/formula'
-import { defaultSettings } from '../domain/settings'
-import type { LogLevel, Settings } from '../domain/types'
+import { defaultSettings, toRemember } from '../domain/settings'
+import type { LogLevel, Mapping, Settings } from '../domain/types'
+import { disk } from '../infra/disk'
 import { readBook } from '../infra/xlsx'
+import { createBooks } from './books'
+import { resultsFolder } from './results'
+import type { SessionState } from './session'
 import { createSession } from './session'
-import { resultsFolder } from './stages'
 
 const REFS = join(process.cwd(), 'refs files')
 const d = (s: string) => new Date(`${s}T00:00:00Z`)
@@ -55,7 +58,17 @@ describe('сессия этапов на синтетических файлах
   let s: Settings
   const lines: [LogLevel, string][] = []
   const log = (l: LogLevel, t: string) => lines.push([l, t])
-  const session = createSession({ get: () => s, save: async (next) => void (s = next) }, log)
+  const states: SessionState[] = []
+  const settings = {
+    get: () => s,
+    remember: (pairs: Mapping[]) => {
+      const added = toRemember(s, pairs)
+      s = { ...s, mappings: [...s.mappings, ...added] }
+      return added
+    },
+  }
+  const books = createBooks(disk)
+  const session = createSession({ settings, books, log, onState: (st) => states.push(st) })
 
   beforeAll(async () => {
     const root = await mkdtemp(join(tmpdir(), 'debitorka-'))
@@ -92,8 +105,12 @@ describe('сессия этапов на синтетических файлах
     expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
     expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
     expect(s.mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
-    // Окно получает новые пары вместе с состоянием: его копия настроек не затрёт их.
-    expect(approved.remembered).toEqual(s.mappings)
+    // Окно получает состояние событием: «идёт этап» в начале, итог в конце.
+    await expect.poll(() => states.at(-1)?.running).toBe(false)
+    expect(states.slice(-2).map((st) => [st.running, st.letters.length])).toEqual([
+      [true, 0],
+      [false, 1],
+    ])
 
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.readFile(join(resultsFolder(s).copies, 'Иванов ДЗ 01.12.xlsx'))
@@ -110,11 +127,13 @@ describe('сессия этапов на синтетических файлах
   it('этап B: ОБЩАЯ и ДЗ с формулами и курсами, письмо о дате оплаты', async () => {
     const built = await session.build()
     const folder = resultsFolder(s)
-    expect(built.files).toEqual([join(folder.dir, 'ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(folder.dir, 'ДЗ 05.12.2026.xlsx')])
+    expect(built.reports).toEqual([join(folder.dir, 'ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(folder.dir, 'ДЗ 05.12.2026.xlsx')])
     expect(built.letters.map((l) => l.id)).toEqual(['A-m1', 'B-m1'])
+    // После перезапуска окно видит отчёты на диске: новая проверка спросит, удалять ли их.
+    expect((await createSession({ settings, books, log }).state()).reports).toEqual(built.reports)
 
     const g = new ExcelJS.Workbook()
-    await g.xlsx.readFile(built.files[0]!)
+    await g.xlsx.readFile(built.reports[0]!)
     const gs = g.worksheets[0]!
     expect(gs.name).toBe('Дебиторка')
     expect(gs.getCell('K1').value).toBe(80)
@@ -126,7 +145,7 @@ describe('сессия этапов на синтетических файлах
     expect(String(g.worksheets[1]!.getCell('C2').formula)).toContain('SUMIFS')
 
     const z = new ExcelJS.Workbook()
-    await z.xlsx.readFile(built.files[1]!)
+    await z.xlsx.readFile(built.reports[1]!)
     const zs = z.worksheets[0]!
     expect(zs.name).toBe('Дебиторка 100% отгрузка')
     expect(zs.getCell('N1').value).toBe(11)
@@ -162,7 +181,7 @@ describe('сессия этапов на синтетических файлах
     // «Ручной» ОБЩАЯ: другой комментарий у ИТЦБ-000001 и другой номер вместо ИТЦБ-000003.
     const manualPath = join(s.paths.resultsDir, 'ОБЩАЯ вручную.xlsx')
     const wb = new ExcelJS.Workbook()
-    await wb.xlsx.readFile(folder.general)
+    await wb.xlsx.readFile(folder.reports[0]!.path)
     wb.worksheets[0]!.getCell('K2').value = 'другой коммент'
     wb.worksheets[0]!.getCell('B3').value = 'ИТЦБ-999999'
     await wb.xlsx.writeFile(manualPath)
@@ -201,7 +220,7 @@ describe('сессия этапов на синтетических файлах
     expect(await fill(view.files[1]!, 'K2')).toBe('FFFF0000')
 
     // Все формулы обоих отчётов приложения сверка умеет вычислить: иначе одинаковая ошибка спрятала бы различие.
-    for (const path of [folder.general, folder.debt]) {
+    for (const { path } of folder.reports) {
       const book = await readBook(path)
       const values = evaluateBook(book)
       const failed: string[] = []
@@ -220,17 +239,16 @@ describe('сессия этапов на синтетических файлах
   it('новая проверка сбрасывает этап B: отчёты, файлы и письма о дате оплаты', async () => {
     const folder = resultsFolder(s)
     const checked = await session.check()
-    expect(checked.files).toEqual([])
+    expect(checked.reports).toEqual([])
     expect(checked.letters.map((l) => l.id)).toEqual(['A-m1'])
-    for (const p of [folder.general, folder.debt]) await expect(access(p)).rejects.toThrow()
+    for (const { path } of folder.reports) await expect(access(path)).rejects.toThrow()
     expect(lines.some(([, t]) => t.startsWith('Этап 2 сброшен'))).toBe(true)
 
     // Фирма из памяти исправляется без вопроса: повторное одобрение не дублирует пару.
     const m = checked.check!.managers[0]!
     expect(m.proposals.map((p) => p.kind)).toEqual(['paid'])
-    const again = await session.approve(m.proposals.map((p) => p.id))
+    await session.approve(m.proposals.map((p) => p.id))
     expect(s.mappings).toHaveLength(1)
-    expect(again.remembered).toEqual([])
   })
 
   it('этап во время другого этапа — ошибка', async () => {

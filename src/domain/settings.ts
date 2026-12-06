@@ -45,6 +45,10 @@ export function mergeSettings(saved: Partial<Settings>): Settings {
 /** Запуск приложения: в новый день дата отчёта становится сегодняшней. В тот же день настройки не меняются. */
 export const startDay = (s: Settings, today: IsoDate): Settings => (s.openedOn === today ? s : { ...s, reportDate: today, openedOn: today })
 
+/** Поля верхнего уровня, которые изменились: правка окна для процесса. Правки настроек не меняют объекты неизменённых полей. */
+export const changedFields = (prev: Settings, next: Settings): Partial<Settings> =>
+  Object.fromEntries(Object.entries(next).filter(([k, v]) => prev[k as keyof Settings] !== v)) as Partial<Settings>
+
 /** Фамилии менеджеров по алфавиту: в этом порядке идут блоки отчётов. */
 export const byLastName = <T extends { lastName: string }>(list: T[]) => [...list].sort((a, b) => a.lastName.localeCompare(b.lastName, 'ru'))
 

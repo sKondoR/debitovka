@@ -1,5 +1,6 @@
 import { evaluateBook, isFormula } from './formula'
-import { CUSTOMERS, GENERAL } from './report'
+import type { Layout } from './report'
+import { CUSTOMERS } from './report'
 import type { BookCell, BookSheet, CellValue, Diagnostic } from './types'
 import { colNum, date, formatNumber, num, orderKey, text } from './values'
 
@@ -11,14 +12,18 @@ import { colNum, date, formatNumber, num, orderKey, text } from './values'
  * Различие в ячейке, где формула в обоих файлах, — пересчёт: его вызвали различия в других ячейках.
  */
 
-/** Колонки ключа строки (с 1) по раскладке отчёта: в ОБЩАЯ и ДЗ они одни и те же. */
-const ORDER_KEY = [GENERAL.manager, GENERAL.number, GENERAL.customer, GENERAL.currency].map(colNum)
-/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: Менеджер и Заказчик. */
-const CUSTOMER_KEY = [CUSTOMERS.manager, CUSTOMERS.customer].map(colNum)
+/**
+ * Колонки листа (с 1): ключ строки и числовые колонки (суммы). Текст в числовой колонке приводится к числу, «1 692 336,11» = 1692336,11.
+ */
+interface SheetCols {
+  key: number[]
+  numeric: Set<number>
+}
 
-/** Числовые колонки (суммы): текст в них приводится к числу, «1 692 336,11» = 1692336,11. */
-const ORDER_NUMERIC = new Set([GENERAL.invoice, GENERAL.paid, GENERAL.debt, GENERAL.rub].map(colNum))
-const CUSTOMER_NUMERIC = new Set([CUSTOMERS.paid, CUSTOMERS.debt].map(colNum))
+/** Первый лист — по раскладке своего отчёта (ОБЩАЯ или ДЗ). */
+const orderCols = (L: Layout): SheetCols => ({ key: [L.manager, L.number, L.customer, L.currency].map(colNum), numeric: new Set([L.invoice, L.paid, L.debt, L.rub].map(colNum)) })
+/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: Менеджер и Заказчик. */
+const CUSTOMER_COLS: SheetCols = { key: [CUSTOMERS.manager, CUSTOMERS.customer].map(colNum), numeric: new Set([CUSTOMERS.paid, CUSTOMERS.debt].map(colNum)) }
 
 /** Разница сумм меньше полкопейки — не различие. */
 const MONEY_EPS = 0.005
@@ -112,9 +117,8 @@ const lines = (values: CellValue[][] | undefined, sheet: BookSheet): Line[] => {
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
 
-function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], marks: BookCompare['marks']): SheetCompare {
-  const keyCols = sheet === 0 ? ORDER_KEY : CUSTOMER_KEY
-  const numeric = sheet === 0 ? ORDER_NUMERIC : CUSTOMER_NUMERIC
+function compareSheet(name: string, sheet: number, cols: SheetCols, app: Line[], manual: Line[], marks: BookCompare['marks']): SheetCompare {
+  const { key: keyCols, numeric } = cols
   const keyCells = (l: Line) => keyCols.map((c) => l.cells[c - 1] ?? null)
   const key = (l: Line) => keyCells(l).map(orderKey).join('\u0000')
   const label = (l: Line) => keyCells(l).filter((c) => !isEmpty(c)).map(showValue).join(' · ') || '(без ключа)'
@@ -160,8 +164,8 @@ function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], 
   return { name, headers: (app[0]?.cells ?? []).map(text), appRows: app.length, manualRows: manual.length, rows }
 }
 
-/** Сверяет книги лист за листом (по номеру листа). Формулы без сохранённых результатов вычисляются. */
-export function compareBooks(app: BookSheet[], manual: BookSheet[]): BookCompare {
+/** Сверяет книги лист за листом (по номеру листа). layout — раскладка первого листа отчёта. Формулы без сохранённых результатов вычисляются. */
+export function compareBooks(app: BookSheet[], manual: BookSheet[], layout: Layout): BookCompare {
   const av = evaluateBook(app)
   const mv = evaluateBook(manual)
   const marks: BookCompare['marks'] = { app: [], manual: [] }
@@ -175,7 +179,7 @@ export function compareBooks(app: BookSheet[], manual: BookSheet[]): BookCompare
       if (lines((a ? av : mv)[i], only).length) notes.push(`Лист «${only.name}» есть только в ${a ? 'отчёте приложения' : 'вашем файле'}: он не сверяется.`)
       continue
     }
-    sheets.push(compareSheet(a.name, i, lines(av[i], a), lines(mv[i], m), marks))
+    sheets.push(compareSheet(a.name, i, i === 0 ? orderCols(layout) : CUSTOMER_COLS, lines(av[i], a), lines(mv[i], m), marks))
   }
   return { sheets, notes, marks }
 }

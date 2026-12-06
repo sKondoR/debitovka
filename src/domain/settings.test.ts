@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byLastName, defaultSettings, isHexColor, mappingMemory, mergeSettings, missingRates, newMappings, startDay, toRemember } from './settings'
+import { byLastName, changedFields, defaultSettings, isHexColor, mappingMemory, mergeSettings, missingRates, newMappings, startDay, toRemember } from './settings'
 import type { Mapping, Settings } from './types'
 
 const pair: Mapping = { kind: 'firm', from: 'А', to: 'Б' }
@@ -9,6 +9,13 @@ const withMemory = (on: boolean, mappings: Mapping[]): Settings => {
 }
 
 describe('настройки', () => {
+  it('правка окна — только изменённые поля верхнего уровня', () => {
+    const s = defaultSettings()
+    const next = { ...s, rules: { ...s.rules, kopeckThreshold: 5 } }
+    expect(changedFields(s, next)).toEqual({ rules: next.rules })
+    expect(changedFields(s, s)).toEqual({})
+  })
+
   it('новые поля получают значения по умолчанию, сохранённые остаются', () => {
     const s = mergeSettings({ reportDate: '2026-12-05', rules: { kopeckThreshold: 5 } as Settings['rules'] })
     expect(s.reportDate).toBe('2026-12-05')

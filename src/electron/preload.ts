@@ -1,22 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppApi, LogLine } from './api'
+import type { AppApi, Bridge, Reply } from './api'
+import { INVOKE } from './api'
 
-const api: AppApi = {
-  getSettings: () => ipcRenderer.invoke('getSettings'),
-  saveSettings: (s) => ipcRenderer.invoke('saveSettings', s),
-  pickPath: (kind) => ipcRenderer.invoke('pickPath', kind),
-  loadRates: (url, date) => ipcRenderer.invoke('loadRates', url, date),
-  runCheck: () => ipcRenderer.invoke('runCheck'),
-  applyCheck: (approved) => ipcRenderer.invoke('applyCheck', approved),
-  buildReports: () => ipcRenderer.invoke('buildReports'),
-  compareReports: (manual, mark) => ipcRenderer.invoke('compareReports', manual, mark),
-  openLetter: (id) => ipcRenderer.invoke('openLetter', id),
-  openPath: (path) => ipcRenderer.invoke('openPath', path),
-  onLog: (cb) => {
-    const listener = (_e: unknown, line: LogLine) => cb(line)
-    ipcRenderer.on('log', listener)
-    return () => ipcRenderer.off('log', listener)
-  },
+const invoke = (name: keyof AppApi) => async (...args: unknown[]) => {
+  const reply = (await ipcRenderer.invoke(name, ...args)) as Reply<unknown>
+  if (!reply.ok) throw new Error(reply.error)
+  return reply.value
 }
 
-contextBridge.exposeInMainWorld('app', api)
+const on: Bridge['on'] = (event, cb) => {
+  const listener = (_e: unknown, value: Parameters<typeof cb>[0]) => cb(value)
+  ipcRenderer.on(event, listener)
+  return () => void ipcRenderer.off(event, listener)
+}
+
+const bridge = { ...(Object.fromEntries(INVOKE.map((name) => [name, invoke(name)])) as unknown as AppApi), on } satisfies Bridge
+
+contextBridge.exposeInMainWorld('app', bridge)
