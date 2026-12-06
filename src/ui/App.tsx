@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { newMappings } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import { appApi, errorText } from './app-api'
 import { ConfigPage } from './ConfigPage'
@@ -53,10 +54,14 @@ export function App() {
     scheduleSave()
   }
 
-  /** Одобрение дописало память сопоставлений на диск: берём новый список, чтобы следующая правка его не затёрла. */
-  const syncMappings = (mappings: Mapping[]) => {
-    if (!latest.current) return
-    latest.current = { ...latest.current, mappings }
+  /**
+   * Одобрение дописало пары в память сопоставлений на диске. Добавляем их к своей копии,
+   * чтобы следующая правка их не затёрла. Несохранённые правки памяти в окне остаются.
+   */
+  const addRemembered = (added: Mapping[]) => {
+    const cur = latest.current
+    if (!cur || !added.length) return
+    latest.current = { ...cur, mappings: [...cur.mappings, ...newMappings(cur.mappings, added)] }
     setSettings(latest.current)
     if (timer.current) scheduleSave()
   }
@@ -96,7 +101,7 @@ export function App() {
             {settings && page === 'managers' && <ManagersPage settings={settings} onChange={change} />}
             {settings && page === 'config' && <ConfigPage settings={settings} onChange={change} />}
             {/* Задачи не размонтируются: результат проверки и лог живут, пока открыто окно. */}
-            {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} onMappings={syncMappings} />}
+            {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} onRemembered={addRemembered} />}
           </main>
         </Slots>
       </div>

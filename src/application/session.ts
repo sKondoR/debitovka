@@ -22,8 +22,8 @@ export interface SessionState {
   check: CheckView | null
   letters: Letter[]
   files: string[]
-  /** Память сопоставлений: одобрение дописывает её в настройки, окно берёт новый список отсюда. */
-  mappings: Mapping[]
+  /** Пары, которые последнее одобрение дописало в память сопоставлений: окно добавляет их к своей копии настроек. */
+  remembered: Mapping[]
 }
 
 /** Текущие настройки и их сохранение: сессия дописывает в них память сопоставлений. */
@@ -53,13 +53,15 @@ export function createSession(settings: SettingsAccess, log: Log) {
   let prepared: Prepared[] | null = null
   let lettersA: Letter[] = []
   let stageB: { letters: Letter[]; files: string[] } = { letters: [], files: [] }
+  let remembered: Mapping[] = []
   let running = false
 
   const letters = () => [...lettersA, ...stageB.letters]
-  const state = (): SessionState => ({ check: prepared && view(prepared), letters: letters(), files: stageB.files, mappings: settings.get().mappings })
+  const state = (): SessionState => ({ check: prepared && view(prepared), letters: letters(), files: stageB.files, remembered })
   const exclusive = async (fn: () => Promise<void>): Promise<SessionState> => {
     if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')
     running = true
+    remembered = []
     try {
       await fn()
       return state()
@@ -92,6 +94,7 @@ export function createSession(settings: SettingsAccess, log: Log) {
         if (!added.length) return
         try {
           await settings.save({ ...s, mappings: [...s.mappings, ...added] })
+          remembered = added
           log('info', `Запомнено сопоставлений: ${added.length}.`)
         } catch (err) {
           // Копии и письма уже готовы: ошибка памяти не отменяет этап.

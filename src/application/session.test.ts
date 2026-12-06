@@ -91,8 +91,8 @@ describe('сессия этапов на синтетических файлах
     expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
     expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
     expect(s.mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
-    // Окно получает новую память вместе с состоянием: его копия настроек не затрёт пару.
-    expect(approved.mappings).toEqual(s.mappings)
+    // Окно получает новые пары вместе с состоянием: его копия настроек не затрёт их.
+    expect(approved.remembered).toEqual(s.mappings)
 
     const wb = new ExcelJS.Workbook()
     await wb.xlsx.readFile(join(resultsFolder(s).copies, 'Иванов ДЗ 01.12.xlsx'))
@@ -167,8 +167,9 @@ describe('сессия этапов на синтетических файлах
     // Фирма из памяти исправляется без вопроса: повторное одобрение не дублирует пару.
     const m = checked.check!.managers[0]!
     expect(m.proposals.map((p) => p.kind)).toEqual(['paid'])
-    await session.approve(m.proposals.map((p) => p.id))
+    const again = await session.approve(m.proposals.map((p) => p.id))
     expect(s.mappings).toHaveLength(1)
+    expect(again.remembered).toEqual([])
   })
 
   it('этап во время другого этапа — ошибка', async () => {

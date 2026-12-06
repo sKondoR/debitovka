@@ -178,12 +178,12 @@ function LogPanel(props: { lines: LogLine[]; onClear: () => void }) {
   )
 }
 
-export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenConfig: () => void; onMappings: (m: Mapping[]) => void }) {
+export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenConfig: () => void; onRemembered: (added: Mapping[]) => void }) {
   const [lines, setLines] = useState<LogLine[]>([])
   const [busy, setBusy] = useState<'check' | 'apply' | 'build' | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Состояние этапов ведёт сессия в процессе Electron (application/session.ts): окно только показывает его.
-  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [], mappings: [] })
+  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [], remembered: [] })
   const [checkRun, setCheckRun] = useState(0)
   const { check: view, letters, files } = session
 
@@ -314,7 +314,7 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
             const next = await run('apply', () => appApi().applyCheck(ids))
             if (next) {
               setSession(next)
-              props.onMappings(next.mappings)
+              props.onRemembered(next.remembered)
             }
           }}
         />

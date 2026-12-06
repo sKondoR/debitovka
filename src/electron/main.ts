@@ -52,9 +52,10 @@ async function main() {
       }
     }
 
+  // Сначала на диск: если запись не удалась, процесс не считает настройки сохранёнными.
   const saveSettings = async (s: Settings) => {
-    settings = s
     await store.save(s)
+    settings = s
   }
   const session = createSession({ get: () => settings, save: saveSettings }, log)
 
