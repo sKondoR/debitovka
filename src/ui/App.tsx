@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { needsRates, withLoadedRates } from '../domain/rates'
 import { newMappings } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import { appApi, errorText } from './app-api'
 import { ComparePage } from './ComparePage'
-import { ConfigPage } from './ConfigPage'
+import { ConfigPage, type RatesLoad } from './ConfigPage'
 import { Icon, type IconName } from './Icon'
 import { ManagersPage } from './ManagersPage'
 import { Slots } from './slots'
@@ -23,21 +24,15 @@ export function App() {
   const [page, setPage] = useState<Page>('tasks')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [ratesLoad, setRatesLoad] = useState<RatesLoad>({ busy: false, error: null })
+  // Номер последнего запроса курсов: ответ на устаревший запрос не меняет состояние загрузки.
+  const ratesReq = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Последняя версия настроек: отложенная запись берёт её, а не снимок на момент правки.
   const latest = useRef<Settings | null>(null)
   // Шапка и колонка вкладок — в раме вне прокрутки; страница выводит туда своё содержимое (slots.tsx).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
-
-  useEffect(() => {
-    void appApi()
-      .getSettings()
-      .then((s) => {
-        latest.current = s
-        setSettings(s)
-      })
-  }, [])
 
   const scheduleSave = () => {
     if (timer.current) clearTimeout(timer.current)
@@ -50,11 +45,46 @@ export function App() {
     }, 500)
   }
 
-  /** Правка настроек: сразу на экране, на диск — через полсекунды после последней правки. */
+  /** Курсы с сервиса на дату отчёта — в поля курсов. Ручные правки курсов сбрасываются. */
+  const loadRates = (s: Settings) => {
+    const req = ++ratesReq.current
+    const date = s.reportDate
+    setRatesLoad({ busy: true, error: null })
+    appApi()
+      .loadRates(s.ratesApi.url, date)
+      .then((rates) => {
+        const cur = latest.current!
+        const next = withLoadedRates(cur, date, rates, new Date().toISOString())
+        if (next !== cur) {
+          latest.current = next
+          setSettings(next)
+          scheduleSave()
+        }
+        if (req === ratesReq.current) setRatesLoad({ busy: false, error: null })
+      })
+      .catch((err: unknown) => {
+        if (req === ratesReq.current) setRatesLoad({ busy: false, error: errorText(err) })
+      })
+  }
+
+  // При запуске курсы грузятся, если на дату отчёта их ещё нет (новый день).
+  useEffect(() => {
+    void appApi()
+      .getSettings()
+      .then((s) => {
+        latest.current = s
+        setSettings(s)
+        if (needsRates(s)) loadRates(s)
+      })
+  }, [])
+
+  /** Правка настроек: сразу на экране, на диск — через полсекунды после последней правки. Новая дата отчёта — новые курсы. */
   const change = (next: Settings) => {
+    const dateChanged = latest.current?.reportDate !== next.reportDate
     latest.current = next
     setSettings(next)
     scheduleSave()
+    if (dateChanged && needsRates(next)) loadRates(next)
   }
 
   /**
@@ -102,7 +132,7 @@ export function App() {
             {saveError && <div className="error page-error">Настройки не сохранены: {saveError}</div>}
             {!settings && <div className="page muted">Загрузка…</div>}
             {settings && page === 'managers' && <ManagersPage settings={settings} onChange={change} />}
-            {settings && page === 'config' && <ConfigPage settings={settings} onChange={change} />}
+            {settings && page === 'config' && <ConfigPage settings={settings} onChange={change} ratesLoad={ratesLoad} onLoadRates={() => loadRates(settings)} />}
             {/* Задачи не размонтируются: результат проверки и лог живут, пока открыто окно. */}
             {settings && <TasksPage settings={settings} hidden={page !== 'tasks'} onOpenConfig={() => setPage('config')} onRemembered={addRemembered} />}
             {/* Сверка тоже не размонтируется: выбранные файлы и итог остаются при переходе по разделам. */}

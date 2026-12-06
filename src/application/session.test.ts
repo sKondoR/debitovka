@@ -182,7 +182,7 @@ describe('сессия этапов на синтетических файлах
       [3, null, []],
       [null, 3, []],
     ])
-    expect(first!.rows[0]!.cells[0]).toEqual({ col: 11, app: 'коммент 1', manual: 'другой коммент' })
+    expect(first!.rows[0]!.cells[0]).toEqual({ col: 11, app: 'коммент 1', manual: 'другой коммент', computed: false })
     // Формулы отчёта приложения записаны без результатов: сверка посчитала их сама, суммы совпали.
     expect(second!.rows).toEqual([])
     expect(lines.some(([l, t]) => l === 'warn' && t === 'Сверка ОБЩАЯ: различий в ячейках 1, строк только у приложения 1, только в вашем файле 1.')).toBe(true)

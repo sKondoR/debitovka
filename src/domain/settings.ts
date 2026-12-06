@@ -1,4 +1,5 @@
 import { DEFAULT_LETTERS } from './letters'
+import { CBR_URL } from './rates'
 import type { IsoDate, Mapping, Rates, Settings } from './types'
 import { FOREIGN } from './types'
 
@@ -13,7 +14,9 @@ export function defaultSettings(): Settings {
     managers: [],
     paths: { templateGeneral: '', templateDebt: '', managersDir: '', oneCDir: '', resultsDir: '' },
     reportDate: todayIso(),
+    openedOn: '',
     rates: { USD: null, EUR: null, CNY: null },
+    ratesApi: { url: CBR_URL, loaded: null },
     rules: {
       kopeckThreshold: 1,
       greyFont: 'A0A0A4',
@@ -33,10 +36,14 @@ export function mergeSettings(saved: Partial<Settings>): Settings {
     ...saved,
     paths: { ...d.paths, ...saved.paths },
     rates: { ...d.rates, ...saved.rates },
+    ratesApi: { ...d.ratesApi, ...saved.ratesApi },
     rules: { ...d.rules, ...saved.rules, currencyFill: { ...d.rules.currencyFill, ...saved.rules?.currencyFill } },
     letters: { ...d.letters, ...saved.letters, sections: { ...d.letters.sections, ...saved.letters?.sections } },
   }
 }
+
+/** Запуск приложения: в новый день дата отчёта становится сегодняшней. В тот же день настройки не меняются. */
+export const startDay = (s: Settings, today: IsoDate): Settings => (s.openedOn === today ? s : { ...s, reportDate: today, openedOn: today })
 
 /** Фамилии менеджеров по алфавиту: в этом порядке идут блоки отчётов. */
 export const byLastName = <T extends { lastName: string }>(list: T[]) => [...list].sort((a, b) => a.lastName.localeCompare(b.lastName, 'ru'))

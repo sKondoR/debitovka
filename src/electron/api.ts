@@ -1,6 +1,6 @@
 import type { CompareView, ManualReports } from '../application/compare'
 import type { SessionState } from '../application/session'
-import type { LogLevel, Settings } from '../domain/types'
+import type { IsoDate, LogLevel, Rates, Settings } from '../domain/types'
 
 export interface LogLine {
   ts: string
@@ -13,6 +13,8 @@ export interface AppApi {
   getSettings(): Promise<Settings>
   saveSettings(s: Settings): Promise<Settings>
   pickPath(kind: 'file' | 'folder'): Promise<string | null>
+  /** Курсы с сервиса на дату: url — адрес из конфига с подстановкой {дата}. */
+  loadRates(url: string, date: IsoDate): Promise<Rates>
   runCheck(): Promise<SessionState>
   applyCheck(approved: string[]): Promise<SessionState>
   buildReports(): Promise<SessionState>

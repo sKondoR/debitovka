@@ -429,6 +429,10 @@ input[aria-invalid='true'] { border-color: var(--err); }
 /* Конфиг */
 .rates { display: flex; flex-wrap: wrap; gap: 12px 28px; }
 .rate-code { min-width: 44px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rates-block { display: flex; flex-direction: column; gap: 14px; }
+/* Курс, изменённый вручную: отличается от загруженного с сервиса. */
+input.is-changed { border-color: var(--warn); background: var(--warn-soft); }
+.changed-text { color: var(--warn); font-weight: 600; }
 input.date-input { width: 180px; }
 input.color-input { width: 52px; min-height: 36px; padding: 3px; cursor: pointer; }
 .swatch { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--input-line); flex: none; }
@@ -440,15 +444,24 @@ input.color-input { width: 52px; min-height: 36px; padding: 3px; cursor: pointer
 .stage { justify-content: flex-start; }
 .stage > button.primary { align-self: flex-start; margin-top: auto; }
 .stage-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lime); color: var(--on-lime); font-weight: 700; font-size: 13px; margin-right: 4px; }
-button .icon[data-spin], .stage button:disabled .icon { animation: spin 900ms linear infinite; }
+button .icon[data-spin], .stage button:disabled .icon, .rates-block button:disabled .icon { animation: spin 900ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .file-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .file-list button.link { gap: 6px; text-decoration: none; }
 .file-list button.link:hover { text-decoration: underline; }
 
 /* Сверка с ручными отчётами */
-.compare-table td { padding: 8px 10px; }
-.compare-table tr.is-missing td { background: var(--err-soft); color: var(--err); }
+/* Группа строки отчёта: шапка с ключом, под ней ячейки без линий; группы разделены линией. */
+.compare-table td { border-bottom: 0; padding: 6px 10px; white-space: nowrap; }
+.compare-table tbody.row-group + tbody.row-group tr.row-head td { border-top: 1px solid var(--line); }
+.compare-table tr.row-head td { padding-top: 12px; white-space: normal; }
+.compare-table .row-label { font-weight: 650; color: var(--ink); margin-right: 12px; }
+.compare-table tbody.is-missing tr.row-head td { background: var(--err-soft); padding-bottom: 12px; }
+.compare-table tbody.is-missing tr.row-head .small { color: var(--err); }
+.compare-table .cell-ref { font-weight: 650; }
+/* Пересчёт формул: не правка, а следствие правок в других ячейках. */
+.compare-table tr.is-computed td { color: var(--muted); }
+.compare-table td > .chip { margin-left: 8px; }
 
 /* Экран одобрения: блок менеджера, группы предложений и уведомлений. */
 .manager-block { border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 12px 16px; background: var(--surface); }

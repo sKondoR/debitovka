@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byLastName, defaultSettings, isHexColor, mappingMemory, mergeSettings, missingRates, newMappings, toRemember } from './settings'
+import { byLastName, defaultSettings, isHexColor, mappingMemory, mergeSettings, missingRates, newMappings, startDay, toRemember } from './settings'
 import type { Mapping, Settings } from './types'
 
 const pair: Mapping = { kind: 'firm', from: 'А', to: 'Б' }
@@ -15,6 +15,14 @@ describe('настройки', () => {
     expect(s.rules.kopeckThreshold).toBe(5)
     expect(s.rules.greyFont).toBe('A0A0A4')
     expect(s.letters.sections.pay1C).toBe(defaultSettings().letters.sections.pay1C)
+  })
+
+  it('новый день: дата отчёта становится сегодняшней', () => {
+    const s = { ...defaultSettings(), reportDate: '2026-12-01', openedOn: '2026-12-06' }
+    expect(startDay(s, '2026-12-07')).toMatchObject({ reportDate: '2026-12-07', openedOn: '2026-12-07' })
+    // Тот же день: дату отчёта, выбранную вручную, не трогаем.
+    const same = { ...s, openedOn: '2026-12-07' }
+    expect(startDay(same, '2026-12-07')).toBe(same)
   })
 
   it('менеджеры по алфавиту фамилий', () => {
