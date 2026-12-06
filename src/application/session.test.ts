@@ -167,9 +167,16 @@ describe('сессия этапов на синтетических файлах
     wb.worksheets[0]!.getCell('B3').value = 'ИТЦБ-999999'
     await wb.xlsx.writeFile(manualPath)
 
-    await expect(session.compare({ general: '', debt: '' }, false)).rejects.toThrow(/Выберите хотя бы один/)
-    const view = await session.compare({ general: manualPath, debt: '' }, true)
-    const [first, second] = view.reports[0]!.result.sheets
+    await expect(session.compare({}, false)).rejects.toThrow(/Выберите хотя бы один/)
+    // Ошибка ДЗ (нет файла) не мешает сверить ОБЩАЯ.
+    const compared = await session.compare({ general: manualPath, debt: join(s.paths.resultsDir, 'нет.xlsx') }, false)
+    expect(compared.reports.map((r) => r.error?.replace(/:.*/, ''))).toEqual([undefined, 'Сверка ДЗ'])
+    expect(compared.files).toEqual([])
+    const logged = lines.length
+    const view = await session.compare({ general: manualPath }, true)
+    // Итог сверки уже в логе после «Сверить»: покраска пишет только свою строку.
+    expect(lines.slice(logged).map(([l]) => l)).toEqual(['done'])
+    const [first, second] = view.reports[0]!.result!.sheets
     expect(first!.rows.map((r) => [r.appRow, r.manualRow, r.cells.map((c) => c.col)])).toEqual([
       [2, 2, [11]],
       [3, null, []],
@@ -188,6 +195,8 @@ describe('сессия этапов на синтетических файлах
     }
     expect(await fill(view.files[0]!, 'K2')).toBe('FFFF0000')
     expect(await fill(view.files[0]!, 'B3')).toBe('FFFF0000')
+    // Строка без пары — до последней заполненной колонки листа (N1 — подпись курса), а не только до своей.
+    expect(await fill(view.files[0]!, 'N3')).toBe('FFFF0000')
     expect(await fill(view.files[0]!, 'E2')).not.toBe('FFFF0000')
     expect(await fill(view.files[1]!, 'K2')).toBe('FFFF0000')
 

@@ -1,7 +1,7 @@
 import { evaluateBook } from './formula'
-import { GENERAL } from './report'
+import { CUSTOMERS, GENERAL } from './report'
 import type { BookSheet, CellValue, Diagnostic } from './types'
-import { colNum, date, num, orderKey, text } from './values'
+import { colNum, date, formatNumber, orderKey, text } from './values'
 
 /**
  * Сверка отчёта приложения с отчётом, который клиент собрал вручную.
@@ -12,8 +12,8 @@ import { colNum, date, num, orderKey, text } from './values'
 
 /** Колонки ключа строки (с 1) по раскладке отчёта: в ОБЩАЯ и ДЗ они одни и те же. */
 const ORDER_KEY = [GENERAL.manager, GENERAL.number, GENERAL.customer, GENERAL.currency].map(colNum)
-/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: Менеджер и Заказчик в A и B (report.planCustomers). */
-const CUSTOMER_KEY = [1, 2]
+/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: Менеджер и Заказчик. */
+const CUSTOMER_KEY = [CUSTOMERS.manager, CUSTOMERS.customer].map(colNum)
 
 /** Разница сумм меньше полкопейки — не различие. */
 const MONEY_EPS = 0.005
@@ -60,11 +60,14 @@ export interface BookCompare {
 
 const isEmpty = (v: CellValue) => text(v) === ''
 
+/** Число ячейки для сравнения: пусто = 0. Текст сравнивается как текст: «1000» = 1000, но «00123» ≠ 123, как в ключе строки. */
+const asNumber = (v: CellValue) => (isEmpty(v) ? 0 : typeof v === 'number' ? v : null)
+
 /** Значения совпадают: числа — с точностью до полкопейки (пусто = 0), даты — по дню, текст — без лишних пробелов. */
 export function sameValue(a: CellValue, b: CellValue): boolean {
   if (isEmpty(a) && isEmpty(b)) return true
-  const na = isEmpty(a) ? 0 : num(a)
-  const nb = isEmpty(b) ? 0 : num(b)
+  const na = asNumber(a)
+  const nb = asNumber(b)
   if (na !== null && nb !== null) return Math.abs(na - nb) < MONEY_EPS
   const da = date(a)
   const db = date(b)
@@ -74,7 +77,7 @@ export function sameValue(a: CellValue, b: CellValue): boolean {
 
 /** Значение ячейки для экрана: дата «05.12.2026», число «1 692 336,11», пусто — «—». */
 export function showValue(v: CellValue): string {
-  if (typeof v === 'number') return v.toLocaleString('ru-RU', { maximumFractionDigits: 4 })
+  if (typeof v === 'number') return formatNumber(v)
   return isEmpty(v) ? '—' : text(v)
 }
 
@@ -99,6 +102,10 @@ function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], 
   const key = (l: Line) => keyCells(l).map(orderKey).join('\u0000')
   const label = (l: Line) => keyCells(l).filter((c) => !isEmpty(c)).map(showValue).join(' · ') || '(без ключа)'
   const width = (l: Line) => l.cells.reduce<number>((w, c, i) => (isEmpty(c) ? w : i + 1), 0)
+  // Строка без пары красится целиком: до последней заполненной колонки своего листа.
+  const fullRow = (lines: Line[]) => range(Math.max(0, ...lines.map(width)))
+  const appRow = fullRow(app)
+  const manualRow = fullRow(manual)
 
   // Ручные строки по ключу, по порядку: каждая строка приложения берёт первую свободную.
   const queue = new Map<string, Line[]>()
@@ -114,7 +121,7 @@ function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], 
     const m = queue.get(key(a))?.shift()
     if (!m) {
       rows.push({ appRow: a.row, manualRow: null, label: label(a), cells: [] })
-      marks.app.push({ sheet, row: a.row, cols: range(width(a)) })
+      marks.app.push({ sheet, row: a.row, cols: appRow })
       continue
     }
     const cells: CellDiff[] = []
@@ -131,7 +138,7 @@ function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], 
   }
   for (const m of [...queue.values()].flat().sort((x, y) => x.row - y.row)) {
     rows.push({ appRow: null, manualRow: m.row, label: label(m), cells: [] })
-    marks.manual.push({ sheet, row: m.row, cols: range(width(m)) })
+    marks.manual.push({ sheet, row: m.row, cols: manualRow })
   }
   return { name, headers: (app[0]?.cells ?? []).map(text), appRows: app.length, manualRows: manual.length, rows }
 }

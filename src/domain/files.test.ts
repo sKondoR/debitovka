@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicateSurnames, matchFile, orphanFiles, resultNames, startsWithSurname, workbooks } from './files'
+import { compareCopyName, duplicateSurnames, matchFile, orphanFiles, resultNames, startsWithSurname, workbooks } from './files'
 import { manager } from './test-fixtures'
 
 describe('поиск файлов по фамилии', () => {
@@ -52,5 +52,7 @@ describe('карточки менеджеров', () => {
 describe('папка результатов', () => {
   it('имена по дате отчёта', () => {
     expect(resultNames('2026-12-05')).toEqual({ dir: '05.12.2026', copies: 'менеджеры', general: 'ОБЩАЯ ДЗ 05.12.2026.xlsx', debt: 'ДЗ 05.12.2026.xlsx', compare: 'сверка', log: 'лог.txt' })
+    expect(compareCopyName('app', 'ДЗ 05.12.2026.xlsx')).toBe('приложение — ДЗ 05.12.2026.xlsx')
+    expect(compareCopyName('manual', 'мой ДЗ.xlsx')).toBe('вручную — мой ДЗ.xlsx')
   })
 })

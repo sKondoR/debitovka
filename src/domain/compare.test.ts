@@ -15,6 +15,9 @@ describe('сверка: значения', () => {
     expect(sameValue(new Date(Date.UTC(2026, 11, 5)), null)).toBe(false)
     expect(sameValue(' иск  выигран', 'иск выигран')).toBe(true)
     expect(sameValue('иск выигран', null)).toBe(false)
+    // Текст и число равны, только если совпадает запись, — как в ключе строки (orderKey).
+    expect(sameValue('00123', 123)).toBe(false)
+    expect(sameValue('1000', 1000)).toBe(true)
   })
 
   it('показ значений', () => {

@@ -2,25 +2,22 @@ import { useState } from 'react'
 import type { CompareView, ManualReports, ReportCompare } from '../application/compare'
 import type { SheetCompare } from '../domain/compare'
 import { compareSummary, showValue } from '../domain/compare'
-import { resultNames } from '../domain/files'
-import type { Settings } from '../domain/types'
+import type { ReportKey } from '../domain/files'
+import { REPORTS, resultNames } from '../domain/files'
+import type { IsoDate, Settings } from '../domain/types'
 import { colLetter, formatDate } from '../domain/values'
 import { appApi, errorText, fileName } from './app-api'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
 
-/** Сколько строк с различиями показывать на лист: остальные видны в покрашенных копиях. */
-const SHOW_ROWS = 300
-
-const REPORTS: { key: keyof ManualReports; title: string; appName: (s: Settings) => string }[] = [
-  { key: 'general', title: 'ОБЩАЯ', appName: (s) => resultNames(s.reportDate).general },
-  { key: 'debt', title: 'ДЗ', appName: (s) => resultNames(s.reportDate).debt },
-]
+/** Сколько строк с различиями показывать на лист сразу: длинный список раскрывается кнопкой. */
+const FIRST_ROWS = 300
 
 function SheetDiff({ sheet }: { sheet: SheetCompare }) {
   const n = compareSummary([sheet])
-  const shown = sheet.rows.slice(0, SHOW_ROWS)
+  const [all, setAll] = useState(false)
+  const shown = all ? sheet.rows : sheet.rows.slice(0, FIRST_ROWS)
   const column = (col: number) => [colLetter(col), sheet.headers[col - 1]].filter(Boolean).join(' · ')
   return (
     <div className="group">
@@ -71,9 +68,12 @@ function SheetDiff({ sheet }: { sheet: SheetCompare }) {
           </tbody>
         </table>
       )}
-      {sheet.rows.length > SHOW_ROWS && (
+      {shown.length < sheet.rows.length && (
         <p className="muted small">
-          Показаны первые {SHOW_ROWS} строк из {sheet.rows.length}. Все различия видны в покрашенных копиях.
+          Показаны первые {FIRST_ROWS} строк из {sheet.rows.length}.{' '}
+          <button className="link" onClick={() => setAll(true)}>
+            Показать все
+          </button>
         </p>
       )}
     </div>
@@ -91,12 +91,13 @@ function ReportResult({ report }: { report: ReportCompare }) {
           </p>
         </div>
       </div>
-      {report.result.notes.map((note) => (
+      {report.error !== undefined && <div className="error">{report.error}</div>}
+      {report.result?.notes.map((note) => (
         <p className="warning small" key={note}>
           {note}
         </p>
       ))}
-      {report.result.sheets.map((s) => (
+      {report.result?.sheets.map((s) => (
         <SheetDiff key={s.name} sheet={s} />
       ))}
     </section>
@@ -106,21 +107,33 @@ function ReportResult({ report }: { report: ReportCompare }) {
 /** Сверка отчётов приложения с отчётами, которые клиент собрал вручную. Не размонтируется: выбор файлов и итог живут, пока открыто окно. */
 export function ComparePage(props: { settings: Settings; hidden: boolean }) {
   const s = props.settings
-  const [manual, setManual] = useState<ManualReports>({ general: '', debt: '' })
+  const [manual, setManual] = useState<ManualReports>({})
   const [busy, setBusy] = useState<'compare' | 'mark' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<CompareView | null>(null)
+  // Итог относится к выбранным файлам и дате отчёта: при смене даты он скрывается, при смене файла — сбрасывается.
+  const [result, setResult] = useState<{ date: IsoDate; view: CompareView } | null>(null)
+  const view = result?.date === s.reportDate ? result.view : null
 
+  /** Выбор файла отчёта; null — не сверять этот отчёт. */
+  const choose = (key: ReportKey, path: string | null) => {
+    setManual({ ...manual, [key]: path ?? undefined })
+    setResult(null)
+  }
   const run = (mark: boolean) => {
+    const date = s.reportDate
     setBusy(mark ? 'mark' : 'compare')
     setError(null)
     appApi()
       .compareReports(manual, mark)
-      .then(setView)
-      .catch((err: unknown) => setError(errorText(err)))
+      .then((next) => setResult({ date, view: next }))
+      .catch((err: unknown) => {
+        setError(errorText(err))
+        // Неудачная сверка — старый итог больше не про эти файлы. Неудачная покраска итог не меняет.
+        if (!mark) setResult(null)
+      })
       .finally(() => setBusy(null))
   }
-  const chosen = manual.general !== '' || manual.debt !== ''
+  const chosen = REPORTS.some((r) => manual[r.key])
 
   return (
     <div className="page" hidden={props.hidden}>
@@ -149,21 +162,21 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
             <div className="field" key={r.key}>
               <span className="field-head">
                 {r.title}
-                <span className="muted small">с отчётом приложения «{r.appName(s)}»</span>
+                <span className="muted small">с отчётом приложения «{resultNames(s.reportDate)[r.key]}»</span>
               </span>
               <div className="row">
-                <input readOnly value={manual[r.key]} placeholder="Файл не выбран — не сверяется" title={manual[r.key]} />
+                <input readOnly value={manual[r.key] ?? ''} placeholder="Файл не выбран — не сверяется" title={manual[r.key]} />
                 <button
                   onClick={async () => {
                     const picked = await appApi().pickPath('file')
-                    if (picked) setManual({ ...manual, [r.key]: picked })
+                    if (picked) choose(r.key, picked)
                   }}
                 >
                   <Icon name="fileText" size={16} />
                   Выбрать
                 </button>
                 {manual[r.key] && (
-                  <button className="icon-btn" title="Не сверять" aria-label={`Убрать файл ${r.title}`} onClick={() => setManual({ ...manual, [r.key]: '' })}>
+                  <button className="icon-btn" title="Не сверять" aria-label={`Убрать файл ${r.title}`} onClick={() => choose(r.key, null)}>
                     <Icon name="x" size={16} />
                   </button>
                 )}

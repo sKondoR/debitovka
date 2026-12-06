@@ -51,6 +51,11 @@ const MONEY = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximum
 /** Сумма для писем и экрана: «1 692 336,11». Пустая — «—». */
 export const formatMoney = (n: number | null) => (n === null ? '—' : MONEY.format(n))
 
+const NUMBER = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 })
+
+/** Число ячейки на экране сверки: до 4 знаков, чтобы курс «82,3692» не округлялся, как в formatMoney. */
+export const formatNumber = (n: number) => NUMBER.format(n)
+
 /** Дата для записи в Excel: полночь UTC, иначе Excel покажет соседний день. */
 export function excelDate(iso: IsoDate): Date {
   const [y, m, d] = iso.split('-').map(Number)

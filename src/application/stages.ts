@@ -1,4 +1,4 @@
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
@@ -12,45 +12,19 @@ import { mappingMemory } from '../domain/settings'
 import { greyLog, pairFiles, reviewCheck } from '../domain/stage-a'
 import type { ManagerCopy } from '../domain/stage-b'
 import { copyFromTable, findCopies, planStageB, ratesLog } from '../domain/stage-b'
-import type { Diagnostic, LogLevel, Manager, Mapping, Settings } from '../domain/types'
+import type { Manager, Mapping, Settings } from '../domain/types'
 import { managerFullName } from '../domain/types'
 import { formatDate } from '../domain/values'
 import { readFolder } from '../infra/files'
 import { readSheet, writeManagerCopy, writeReport } from '../infra/xlsx'
-
-export type Log = (level: LogLevel, text: string) => void
-
-export const logAll = (log: Log, list: Diagnostic[]) => {
-  for (const d of list) log(d.level, d.text)
-}
+import type { Log } from './io'
+import { fileError, isDir, isFile, logAll } from './io'
 
 /** Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — копии, отчёты ОБЩАЯ и ДЗ, сверка, лог. */
 export function resultsFolder(s: Settings) {
   const n = resultNames(s.reportDate)
   const dir = join(s.paths.resultsDir, n.dir)
   return { dir, copies: join(dir, n.copies), general: join(dir, n.general), debt: join(dir, n.debt), compare: join(dir, n.compare), log: join(dir, n.log) }
-}
-
-async function isDir(p: string) {
-  try {
-    return (await stat(p)).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-export async function isFile(p: string) {
-  try {
-    return (await stat(p)).isFile()
-  } catch {
-    return false
-  }
-}
-
-/** Ошибка записи или удаления файла; файл, открытый в Excel, — понятным текстом. */
-export function fileError(err: unknown, action: 'записать' | 'удалить', path: string): Error {
-  const code = (err as NodeJS.ErrnoException).code
-  return new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось ${action} ${path}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось ${action} ${path}: ${(err as Error).message}`)
 }
 
 async function requireDirs(pairs: [string, string][]) {

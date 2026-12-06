@@ -45,6 +45,24 @@ describe('вычисление формул отчёта', () => {
     expect([s![0]![2], s![1]![2], s![2]![2]]).toEqual([5, 7, 5])
   })
 
+  it('приоритет как в Excel: -2^2 = 4, 2^-1, проценты и .5', () => {
+    const [s] = evaluateBook([{ name: 'Л', cells: [[f('-2^2'), f('2^-1'), f('200*10%'), f('.5*4')]] }])
+    expect(s![0]).toEqual([4, 0.5, 20, 2])
+  })
+
+  it('ошибка в ячейке переходит в сумму и арифметику', () => {
+    const [s] = evaluateBook([{ name: 'Л', cells: [[1, f('VLOOKUP(1,A1:A1,1)'), f('SUM(A1:B1)'), f('B1+1'), '#N/A', f('SUM(A1,E1)')]] }])
+    expect(s![0]![2]).toBe('#НЕ ВЫЧИСЛЕНО: =VLOOKUP(1,A1:A1,1)')
+    expect(s![0]![3]).toBe('#НЕ ВЫЧИСЛЕНО: =VLOOKUP(1,A1:A1,1)')
+    expect(s![0]![5]).toBe('#N/A')
+  })
+
+  it('SUMIFS со сравнением или подстановочным знаком — не вычисляется, а не даёт неверную сумму', () => {
+    const [s] = evaluateBook([{ name: 'Л', cells: [['а', 5, f('SUMIFS(B1:B1,A1:A1,">0")'), f('SUMIFS(B1:B1,A1:A1,"а*")')]] }])
+    expect(String(s![0]![2])).toMatch(/^#НЕ ВЫЧИСЛЕНО/)
+    expect(String(s![0]![3])).toMatch(/^#НЕ ВЫЧИСЛЕНО/)
+  })
+
   it('сохранённый результат Excel важнее вычисления', () => {
     const [s] = evaluateBook([{ name: 'Л', cells: [[1, f('A1+1', 99)]] }])
     expect(s![0]![1]).toBe(99)

@@ -50,6 +50,9 @@ export async function readSheet(path: string): Promise<GridRow[]> {
   return rows
 }
 
+/** Значение для сверки: ошибка Excel (#N/A) — её текст, а не пусто, иначе она совпала бы с пустой ячейкой. */
+const bookValue = (v: ExcelJS.CellValue): CellValue => (typeof v === 'object' && v !== null && 'error' in v ? String(v.error) : plain(v))
+
 /** Все листы книги для сверки: значения и формулы с результатом, который сохранил Excel. */
 export async function readBook(path: string): Promise<BookSheet[]> {
   const wb = new ExcelJS.Workbook()
@@ -61,7 +64,7 @@ export async function readBook(path: string): Promise<BookSheet[]> {
       row.eachCell({ includeEmpty: false }, (cell, c) => {
         // Ячейки внутри объединения повторяют значение главной: сверяется только главная.
         if (cell.type === ExcelJS.ValueType.Merge) return
-        line[c - 1] = cell.type === ExcelJS.ValueType.Formula ? { formula: cell.formula, result: cell.result === undefined ? undefined : plain(cell.result as ExcelJS.CellValue) } : plain(cell.value)
+        line[c - 1] = cell.type === ExcelJS.ValueType.Formula ? { formula: cell.formula, result: cell.result === undefined ? undefined : bookValue(cell.result as ExcelJS.CellValue) } : bookValue(cell.value)
       })
       cells[r - 1] = line
     })
@@ -69,8 +72,11 @@ export async function readBook(path: string): Promise<BookSheet[]> {
   })
 }
 
-/** Копия книги с красным фоном в отмеченных ячейках. Остальное оформление и формулы не меняются. */
-export async function writeMarked(src: string, dest: string, marks: Mark[]) {
+/**
+ * Копия книги с красным фоном в отмеченных ячейках. Формулы и поддержанное exceljs оформление не меняются.
+ * recalc: книга хранит формулы без результатов (отчёт приложения) — Excel посчитает их при открытии.
+ */
+export async function writeMarked(src: string, dest: string, marks: Mark[], recalc: boolean) {
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.readFile(src)
   for (const m of marks) {
@@ -82,8 +88,7 @@ export async function writeMarked(src: string, dest: string, marks: Mark[]) {
       cell.style = { ...cell.style, fill: DIFF }
     }
   }
-  // Отчёт приложения хранит формулы без результатов: Excel посчитает их при открытии.
-  wb.calcProperties.fullCalcOnLoad = true
+  if (recalc) wb.calcProperties.fullCalcOnLoad = true
   await wb.xlsx.writeFile(dest)
 }
 
@@ -177,7 +182,7 @@ const MANUAL = solid(argb('FFEB9C'))
 const RED = argb('FF0000')
 const DARK_RED = argb('C00000')
 /** Различие при сверке с ручным отчётом. */
-const DIFF = solid(argb('FF0000'))
+const DIFF = solid(RED)
 
 const colRange = (from: string, to: string) => {
   const out: string[] = []

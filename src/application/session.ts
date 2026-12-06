@@ -4,7 +4,8 @@ import { toRemember } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import type { ManualReports } from './compare'
 import { compareReports } from './compare'
-import type { Log, Prepared } from './stages'
+import type { Log } from './io'
+import type { Prepared } from './stages'
 import { applyCheck, buildReports, resetReports, runCheck } from './stages'
 
 /** Итог проверки этапа A для экрана одобрения. */

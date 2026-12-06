@@ -3,13 +3,16 @@ import { colNum } from './values'
 
 /**
  * Вычисление формул книги для сверки. Отчёты приложения пишутся без результатов формул (их считает Excel при открытии),
- * поэтому сверка считает их сама. Поддержано то, что пишет report.ts: числа, строки, ссылки и диапазоны
- * (в том числе 'Лист'!$A$1:$A$9), + − * / ^ &, SUM, SUBTOTAL(9), SUMIFS.
+ * поэтому сверка считает их сама. Поддержано всё, что пишет report.ts: числа, строки, ссылки и диапазоны
+ * (в том числе 'Лист'!$A$1:$A$9), + − *, SUM, SUBTOTAL(9), SUMIFS. Сверх того — простые формулы ручных отчётов,
+ * у которых Excel не сохранил результат: / ^ % &, SUBTOTAL(109) и приоритет операций как в Excel.
  */
 
+/** Не простое значение ячейки: формула книги или диапазон при вычислении. Date — простое значение. */
+const isBoxed = (v: unknown): v is object => typeof v === 'object' && v !== null && !(v instanceof Date)
+
 /** Ячейка с формулой. */
-export const isFormula = (c: BookCell | undefined): c is { formula: string; result?: CellValue } =>
-  typeof c === 'object' && c !== null && !(c instanceof Date)
+export const isFormula = (c: BookCell | undefined): c is { formula: string; result?: CellValue } => isBoxed(c)
 
 class FormulaError extends Error {}
 
@@ -27,7 +30,7 @@ interface Area {
 
 type Value = Scalar | Area
 
-const isArea = (v: Value | undefined): v is Area => typeof v === 'object' && v !== null && !(v instanceof Date)
+const isArea = (v: Value | undefined): v is Area => isBoxed(v)
 
 const scalar = (v: Value): Scalar => {
   if (isArea(v)) throw new FormulaError('#VALUE!')
@@ -42,9 +45,9 @@ const TOKENS: [RegExp, (m: RegExpExecArray) => Token][] = [
     /^(?:('(?:[^']|'')+'|[^\s!'"(),:+\-*/^&=<>]+)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?/,
     (m) => ({ t: 'ref', sheet: m[1] ? m[1].replace(/^'|'$/g, '').replace(/''/g, "'") : null, from: m[2]!, to: m[3] ?? null }),
   ],
-  [/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, (m) => ({ t: 'num', v: Number(m[0]) })],
+  [/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/, (m) => ({ t: 'num', v: Number(m[0]) })],
   [/^"((?:[^"]|"")*)"/, (m) => ({ t: 'str', v: m[1]!.replace(/""/g, '"') })],
-  [/^[-+*/^&(),]/, (m) => ({ t: 'op', v: m[0] })],
+  [/^[-+*/^&(),%]/, (m) => ({ t: 'op', v: m[0] })],
 ]
 
 /** Первое правило, которое подходит к началу строки. */
@@ -73,8 +76,16 @@ function cellRef(ref: string) {
   return { row: Number(m[2]), col: colNum(m[1]!.toUpperCase()) }
 }
 
+/** Ошибка Excel или невычисленная формула: в арифметике и суммах она переходит в итог, как в Excel. */
+const ERROR = /^#(?:НЕ ВЫЧИСЛЕНО|REF!|VALUE!|DIV\/0!|N\/A|NAME\?|NUM!|NULL!|SPILL!|CALC!)/
+
+const throwIfError = (v: Scalar) => {
+  if (typeof v === 'string' && ERROR.test(v)) throw new FormulaError(v)
+}
+
 const toNumber = (value: Value): number => {
   const v = scalar(value)
+  throwIfError(v)
   if (v === null || v === '') return 0
   if (typeof v === 'number') return v
   if (typeof v === 'boolean') return v ? 1 : 0
@@ -97,7 +108,9 @@ const sumAreas = (args: Value[], skipSubtotal: boolean) => {
   for (const a of args) {
     if (!isArea(a)) sum += toNumber(a)
     else a.values.forEach((v, i) => {
-      if (typeof v === 'number' && !(skipSubtotal && a.subtotal[i])) sum += v
+      if (skipSubtotal && a.subtotal[i]) return
+      throwIfError(v)
+      if (typeof v === 'number') sum += v
     })
   }
   return sum
@@ -110,11 +123,13 @@ const FUNCTIONS: Record<string, (args: Value[]) => Scalar> = {
     if (n !== 9 && n !== 109) throw new FormulaError(`SUBTOTAL(${n}) не поддержан`)
     return sumAreas(rest, true)
   },
-  // Условие — равенство («=» в начале допускается). Индекс по сочетанию диапазонов строится один раз:
+  // Условие — равенство («=» в начале допускается). Сравнения (<, >) и подстановочные знаки (* ? ~) не поддержаны:
+  // такая формула видна как невычисленная, а не даёт неверную сумму. Индекс по сочетанию диапазонов строится один раз:
   // лист заказчиков вызывает SUMIFS по тем же диапазонам на каждой строке.
   SUMIFS: ([sum, ...pairs]) => {
     const areas = pairs.filter((_, i) => i % 2 === 0)
     const crits = pairs.filter((_, i) => i % 2 === 1).map(scalar)
+    if (crits.some((c) => typeof c === 'string' && /^[<>]|[*?~]/.test(c))) throw new FormulaError('условие SUMIFS не поддержано')
     if (!isArea(sum) || !areas.length || areas.length !== crits.length) throw new FormulaError('#VALUE!')
     const ranges = areas.filter(isArea).filter((a) => a.values.length === sum.values.length)
     if (ranges.length !== areas.length) throw new FormulaError('#VALUE!')
@@ -226,22 +241,28 @@ export function evaluateBook(book: BookSheet[]): CellValue[][][] {
       }
       throw new FormulaError(`лишний знак «${t.v}»`)
     }
-    const power = (): Value => {
+    // Приоритет как в Excel: знак числа, затем %, затем ^ (-2^2 = 4), затем * /, + −, &.
+    const percent = (): Value => {
       let v = primary()
-      while (takeOp('^')) v = toNumber(v) ** toNumber(primary())
+      while (takeOp('%')) v = toNumber(v) / 100
       return v
     }
     const unary = (): Value => {
       const op = takeOp('-', '+')
-      if (!op) return power()
+      if (!op) return percent()
       const v = toNumber(unary())
       return op === '-' ? -v : v
     }
-    const term = (): Value => {
+    const power = (): Value => {
       let v = unary()
+      while (takeOp('^')) v = toNumber(v) ** toNumber(unary())
+      return v
+    }
+    const term = (): Value => {
+      let v = power()
       let op
       while ((op = takeOp('*', '/'))) {
-        const b = toNumber(unary())
+        const b = toNumber(power())
         if (op === '/' && b === 0) throw new FormulaError('#DIV/0!')
         v = op === '*' ? toNumber(v) * b : toNumber(v) / b
       }
