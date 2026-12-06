@@ -1,6 +1,6 @@
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
-import { newMappings } from '../domain/settings'
+import { toRemember } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import type { Log, Prepared } from './stages'
 import { applyCheck, buildReports, resetReports, runCheck } from './stages'
@@ -90,7 +90,7 @@ export function createSession(settings: SettingsAccess, log: Log) {
         lettersA = res.letters
         // Настройки — после записи копий: клиент мог сохранить правки, пока этап шёл.
         const s = settings.get()
-        const added = s.rules.rememberMappings ? newMappings(s.mappings, res.remember) : []
+        const added = toRemember(s, res.remember)
         if (!added.length) return
         try {
           await settings.save({ ...s, mappings: [...s.mappings, ...added] })

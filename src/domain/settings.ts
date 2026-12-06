@@ -1,5 +1,6 @@
 import { DEFAULT_LETTERS } from './letters'
-import type { IsoDate, Mapping, Settings } from './types'
+import type { IsoDate, Mapping, Rates, Settings } from './types'
+import { FOREIGN } from './types'
 
 export const todayIso = (): IsoDate => {
   const d = new Date()
@@ -52,3 +53,15 @@ export function newMappings(known: Mapping[], add: Mapping[]): Mapping[] {
   }
   return out
 }
+
+/** Память сопоставлений для проверки: пуста, если память выключена. */
+export const mappingMemory = (s: Settings): Mapping[] => (s.rules.rememberMappings ? s.mappings : [])
+
+/** Одобренные пары, которые надо дописать в память: только новые и только при включённой памяти. */
+export const toRemember = (s: Settings, approved: Mapping[]): Mapping[] => (s.rules.rememberMappings ? newMappings(s.mappings, approved) : [])
+
+/** Валюты без курса на дату отчёта: формулы с ними дадут 0. */
+export const missingRates = (rates: Rates) => FOREIGN.filter((c) => rates[c] === null)
+
+/** Код цвета из 6 знаков, «#» в начале можно: «A0A0A4». */
+export const isHexColor = (s: string) => /^#?[0-9a-f]{6}$/i.test(s)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CheckView, SessionState } from '../application/session'
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
+import { missingRates } from '../domain/settings'
 import type { Mapping, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import type { LogLine } from '../electron/api'
@@ -201,7 +202,7 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
   }
 
   const s = props.settings
-  const ratesMissing = Object.values(s.rates).some((v) => v === null)
+  const ratesMissing = missingRates(s.rates).length > 0
 
   return (
     <div className="page" hidden={props.hidden}>
