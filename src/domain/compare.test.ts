@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { colLetter, compareBooks, compareLog, sameValue, showValue } from './compare'
+import { compareBooks, compareLog, sameValue, showValue } from './compare'
+import { DEBT, GENERAL, type Layout } from './report'
 import type { BookSheet } from './types'
 
 const HEAD = ['Менеджер', '№ заказа', 'Заказчик', 'Валюта', 'Сумма счета', 'Сумма оплаты', 'ДЗ по счету']
@@ -16,11 +17,14 @@ describe('сверка: значения', () => {
     expect(sameValue('иск выигран', null)).toBe(false)
   })
 
-  it('показ значений и буквы колонок', () => {
+  it('показ значений', () => {
     expect(showValue(null)).toBe('—')
     expect(showValue(new Date(Date.UTC(2026, 11, 5)))).toBe('05.12.2026')
-    expect(colLetter(1)).toBe('A')
-    expect(colLetter(28)).toBe('AB')
+  })
+
+  it('колонки ключа строки в ОБЩАЯ и ДЗ одни и те же', () => {
+    const key = (L: Layout) => [L.manager, L.number, L.customer, L.currency]
+    expect(key(DEBT)).toEqual(key(GENERAL))
   })
 })
 

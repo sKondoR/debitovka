@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { evaluateBook } from './formula'
-import type { BookCell, BookSheet } from './types'
+import type { BookCell, BookSheet, CellValue } from './types'
 
-const f = (formula: string, result?: BookCell): BookCell => (result === undefined ? { formula } : { formula, result: result as never })
+const f = (formula: string, result?: CellValue): BookCell => ({ formula, result })
 
 describe('вычисление формул отчёта', () => {
   const sheet: BookSheet = {
@@ -38,6 +38,11 @@ describe('вычисление формул отчёта', () => {
 
   it('SUMIFS по другому листу', () => {
     expect(s2![1]![1]).toBe(800 + 2000 + 800)
+  })
+
+  it('SUMIFS: текст «123» и число 123 — одно условие, регистр не важен', () => {
+    const [s] = evaluateBook([{ name: 'Л', cells: [[123, 5, f('SUMIFS(B1:B2,A1:A2,"123")')], ['РУБ.', 7, f('SUMIFS(B1:B2,A1:A2,"руб.")')], [null, null, f('SUMIFS(B1:B2,A1:A2,123)')]] }])
+    expect([s![0]![2], s![1]![2], s![2]![2]]).toEqual([5, 7, 5])
   })
 
   it('сохранённый результат Excel важнее вычисления', () => {

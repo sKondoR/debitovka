@@ -1,4 +1,5 @@
 import type { BookCell, BookSheet, CellValue } from './types'
+import { colNum } from './values'
 
 /**
  * Вычисление формул книги для сверки. Отчёты приложения пишутся без результатов формул (их считает Excel при открытии),
@@ -13,13 +14,25 @@ export const isFormula = (c: BookCell | undefined): c is { formula: string; resu
 class FormulaError extends Error {}
 
 type Scalar = CellValue
-/** Диапазон: значения по строкам; subtotal — в ячейке своя формула SUBTOTAL, её SUBTOTAL пропускает. */
-interface Range {
-  range: { value: Scalar; subtotal: boolean }[]
-}
-type Value = Scalar | Range
 
-const isRange = (v: Value): v is Range => typeof v === 'object' && v !== null && !(v instanceof Date)
+/** Диапазон ячеек. Один объект на диапазон за вычисление книги: SUMIFS строит по нему индекс один раз. */
+interface Area {
+  id: string
+  values: Scalar[]
+  /** В ячейке своя формула SUBTOTAL: SUBTOTAL её пропускает. */
+  subtotal: boolean[]
+  /** Индексы SUMIFS по этому диапазону сумм: id диапазонов условий → (ключи условий → сумма). */
+  sums: Map<string, Map<string, number>>
+}
+
+type Value = Scalar | Area
+
+const isArea = (v: Value | undefined): v is Area => typeof v === 'object' && v !== null && !(v instanceof Date)
+
+const scalar = (v: Value): Scalar => {
+  if (isArea(v)) throw new FormulaError('#VALUE!')
+  return v
+}
 
 type Token = { t: 'num'; v: number } | { t: 'str'; v: string } | { t: 'ref'; sheet: string | null; from: string; to: string | null } | { t: 'fn'; v: string } | { t: 'op'; v: string }
 
@@ -34,22 +47,22 @@ const TOKENS: [RegExp, (m: RegExpExecArray) => Token][] = [
   [/^[-+*/^&(),]/, (m) => ({ t: 'op', v: m[0] })],
 ]
 
+/** Первое правило, которое подходит к началу строки. */
+function nextToken(s: string): { token: Token; length: number } {
+  for (const [re, make] of TOKENS) {
+    const m = re.exec(s)
+    if (m) return { token: make(m), length: m[0].length }
+  }
+  throw new FormulaError(`непонятный фрагмент «${s.slice(0, 10)}»`)
+}
+
 function tokenize(formula: string): Token[] {
   const out: Token[] = []
   let s = formula.trim().replace(/^=/, '')
-  while (s) {
-    const ws = /^\s+/.exec(s)
-    if (ws) {
-      s = s.slice(ws[0].length)
-      continue
-    }
-    const hit = TOKENS.map(([re, make]) => {
-      const m = re.exec(s)
-      return m && { m, make }
-    }).find(Boolean)
-    if (!hit) throw new FormulaError(`непонятный фрагмент «${s.slice(0, 10)}»`)
-    out.push(hit.make(hit.m))
-    s = s.slice(hit.m[0].length)
+  while ((s = s.trimStart())) {
+    const { token, length } = nextToken(s)
+    out.push(token)
+    s = s.slice(length)
   }
   return out
 }
@@ -57,12 +70,11 @@ function tokenize(formula: string): Token[] {
 /** «$AB$12» → строка 12, колонка 28. */
 function cellRef(ref: string) {
   const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(ref)!
-  const col = [...m[1]!.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
-  return { row: Number(m[2]), col }
+  return { row: Number(m[2]), col: colNum(m[1]!.toUpperCase()) }
 }
 
-const toNumber = (v: Value): number => {
-  if (isRange(v)) throw new FormulaError('#VALUE!')
+const toNumber = (value: Value): number => {
+  const v = scalar(value)
   if (v === null || v === '') return 0
   if (typeof v === 'number') return v
   if (typeof v === 'boolean') return v ? 1 : 0
@@ -72,47 +84,53 @@ const toNumber = (v: Value): number => {
   return n
 }
 
-const toText = (v: Value): string => {
-  if (isRange(v)) throw new FormulaError('#VALUE!')
+const toText = (value: Value): string => {
+  const v = scalar(value)
   return v === null ? '' : typeof v === 'number' ? String(v) : v instanceof Date ? String(toNumber(v)) : String(v)
 }
 
-/** Условие SUMIFS: равенство без учёта регистра, «=» в начале допускается. */
-function matches(cell: Scalar, crit: Scalar): boolean {
-  const c = crit instanceof Date ? toNumber(crit) : crit
-  if (typeof c === 'number') return typeof cell === 'number' && cell === c
-  const want = String(c ?? '').replace(/^=/, '').toLowerCase()
-  return (cell === null ? '' : cell instanceof Date ? '' : String(cell)).trim().toLowerCase() === want
-}
+/** Ключ для условия SUMIFS: текст без регистра и пробелов по краям; число и дата — их запись, поэтому «123» = 123, как в Excel. */
+const critKey = (v: Scalar) => (v instanceof Date ? String(toNumber(v)) : String(v ?? '').trim().toLowerCase())
 
-const sumRange = (args: Value[], skipSubtotal: boolean) => {
+const sumAreas = (args: Value[], skipSubtotal: boolean) => {
   let sum = 0
   for (const a of args) {
-    if (!isRange(a)) sum += toNumber(a)
-    else for (const c of a.range) if (typeof c.value === 'number' && !(skipSubtotal && c.subtotal)) sum += c.value
+    if (!isArea(a)) sum += toNumber(a)
+    else a.values.forEach((v, i) => {
+      if (typeof v === 'number' && !(skipSubtotal && a.subtotal[i])) sum += v
+    })
   }
   return sum
 }
 
 const FUNCTIONS: Record<string, (args: Value[]) => Scalar> = {
-  SUM: (args) => sumRange(args, false),
+  SUM: (args) => sumAreas(args, false),
   SUBTOTAL: ([fn, ...rest]) => {
     const n = toNumber(fn ?? null)
     if (n !== 9 && n !== 109) throw new FormulaError(`SUBTOTAL(${n}) не поддержан`)
-    return sumRange(rest, true)
+    return sumAreas(rest, true)
   },
+  // Условие — равенство («=» в начале допускается). Индекс по сочетанию диапазонов строится один раз:
+  // лист заказчиков вызывает SUMIFS по тем же диапазонам на каждой строке.
   SUMIFS: ([sum, ...pairs]) => {
-    if (!sum || !isRange(sum) || pairs.length % 2) throw new FormulaError('#VALUE!')
-    let total = 0
-    sum.range.forEach((cell, i) => {
-      for (let p = 0; p < pairs.length; p += 2) {
-        const range = pairs[p]!
-        if (!isRange(range) || range.range.length !== sum.range.length) throw new FormulaError('#VALUE!')
-        if (!matches(range.range[i]!.value, isRange(pairs[p + 1]!) ? null : (pairs[p + 1] as Scalar))) return
-      }
-      if (typeof cell.value === 'number') total += cell.value
-    })
-    return total
+    const areas = pairs.filter((_, i) => i % 2 === 0)
+    const crits = pairs.filter((_, i) => i % 2 === 1).map(scalar)
+    if (!isArea(sum) || !areas.length || areas.length !== crits.length) throw new FormulaError('#VALUE!')
+    const ranges = areas.filter(isArea).filter((a) => a.values.length === sum.values.length)
+    if (ranges.length !== areas.length) throw new FormulaError('#VALUE!')
+    const id = ranges.map((a) => a.id).join('|')
+    let index = sum.sums.get(id)
+    if (!index) {
+      const built = new Map<string, number>()
+      sum.values.forEach((v, i) => {
+        if (typeof v !== 'number') return
+        const k = ranges.map((a) => critKey(a.values[i]!)).join('\u0000')
+        built.set(k, (built.get(k) ?? 0) + v)
+      })
+      sum.sums.set(id, built)
+      index = built
+    }
+    return index.get(crits.map((c) => critKey(typeof c === 'string' ? c.replace(/^=/, '') : c)).join('\u0000')) ?? 0
   },
 }
 
@@ -123,6 +141,7 @@ const FUNCTIONS: Record<string, (args: Value[]) => Scalar> = {
 export function evaluateBook(book: BookSheet[]): CellValue[][][] {
   const memo = new Map<string, Scalar>()
   const busy = new Set<string>()
+  const areas = new Map<string, Area>()
   const byName = new Map(book.map((s, i) => [s.name.toLowerCase(), i]))
 
   const cellValue = (sheet: number, row: number, col: number): Scalar => {
@@ -147,50 +166,57 @@ export function evaluateBook(book: BookSheet[]): CellValue[][][] {
     return v
   }
 
+  const area = (sheet: number, from: string, to: string): Area => {
+    const a = cellRef(from)
+    const b = cellRef(to)
+    const id = `${sheet}:${a.row}:${a.col}:${b.row}:${b.col}`
+    const known = areas.get(id)
+    if (known) return known
+    const made: Area = { id, values: [], subtotal: [], sums: new Map() }
+    for (let r = Math.min(a.row, b.row); r <= Math.max(a.row, b.row); r++)
+      for (let c = Math.min(a.col, b.col); c <= Math.max(a.col, b.col); c++) {
+        const raw = book[sheet]?.cells[r - 1]?.[c - 1]
+        made.values.push(cellValue(sheet, r, c))
+        made.subtotal.push(isFormula(raw) && /SUBTOTAL\s*\(/i.test(raw.formula))
+      }
+    areas.set(id, made)
+    return made
+  }
+
   const calc = (formula: string, sheet: number): Scalar => {
     const tokens = tokenize(formula)
     let i = 0
-    const peek = () => tokens[i]
-    const isOp = (v: string) => {
-      const t = peek()
-      return t?.t === 'op' && t.v === v
+    /** Забирает знак, если следующий токен — один из ops. */
+    const takeOp = (...ops: string[]) => {
+      const t = tokens[i]
+      if (t?.t !== 'op' || !ops.includes(t.v)) return null
+      i++
+      return t.v
     }
     const expect = (v: string) => {
-      if (!isOp(v)) throw new FormulaError(`ожидалось «${v}»`)
-      i++
-    }
-
-    const ref = (t: Extract<Token, { t: 'ref' }>): Value => {
-      const s = t.sheet === null ? sheet : byName.get(t.sheet.toLowerCase())
-      if (s === undefined) throw new FormulaError('#REF!')
-      const a = cellRef(t.from)
-      if (!t.to) return cellValue(s, a.row, a.col)
-      const b = cellRef(t.to)
-      const range: Range['range'] = []
-      for (let r = Math.min(a.row, b.row); r <= Math.max(a.row, b.row); r++)
-        for (let c = Math.min(a.col, b.col); c <= Math.max(a.col, b.col); c++) {
-          const raw = book[s]?.cells[r - 1]?.[c - 1]
-          range.push({ value: cellValue(s, r, c), subtotal: isFormula(raw) && /SUBTOTAL\s*\(/i.test(raw.formula) })
-        }
-      return { range }
+      if (!takeOp(v)) throw new FormulaError(`ожидалось «${v}»`)
     }
 
     const primary = (): Value => {
       const t = tokens[i++]
       if (!t) throw new FormulaError('формула оборвана')
       if (t.t === 'num' || t.t === 'str') return t.v
-      if (t.t === 'ref') return ref(t)
+      if (t.t === 'ref') {
+        const s = t.sheet === null ? sheet : byName.get(t.sheet.toLowerCase())
+        if (s === undefined) throw new FormulaError('#REF!')
+        if (t.to) return area(s, t.from, t.to)
+        const a = cellRef(t.from)
+        return cellValue(s, a.row, a.col)
+      }
       if (t.t === 'fn') {
         const fn = FUNCTIONS[t.v]
         if (!fn) throw new FormulaError(`функция ${t.v} не поддержана`)
         const args: Value[] = []
-        if (!isOp(')'))
-          for (;;) {
-            args.push(concat())
-            if (!isOp(',')) break
-            i++
-          }
-        expect(')')
+        if (!takeOp(')')) {
+          do args.push(concat())
+          while (takeOp(','))
+          expect(')')
+        }
         return fn(args)
       }
       if (t.v === '(') {
@@ -202,27 +228,19 @@ export function evaluateBook(book: BookSheet[]): CellValue[][][] {
     }
     const power = (): Value => {
       let v = primary()
-      while (isOp('^')) {
-        i++
-        v = toNumber(v) ** toNumber(primary())
-      }
+      while (takeOp('^')) v = toNumber(v) ** toNumber(primary())
       return v
     }
     const unary = (): Value => {
-      if (isOp('-')) {
-        i++
-        return -toNumber(unary())
-      }
-      if (isOp('+')) {
-        i++
-        return toNumber(unary())
-      }
-      return power()
+      const op = takeOp('-', '+')
+      if (!op) return power()
+      const v = toNumber(unary())
+      return op === '-' ? -v : v
     }
     const term = (): Value => {
       let v = unary()
-      while (isOp('*') || isOp('/')) {
-        const op = (tokens[i++] as { v: string }).v
+      let op
+      while ((op = takeOp('*', '/'))) {
         const b = toNumber(unary())
         if (op === '/' && b === 0) throw new FormulaError('#DIV/0!')
         v = op === '*' ? toNumber(v) * b : toNumber(v) / b
@@ -231,8 +249,8 @@ export function evaluateBook(book: BookSheet[]): CellValue[][][] {
     }
     const additive = (): Value => {
       let v = term()
-      while (isOp('+') || isOp('-')) {
-        const op = (tokens[i++] as { v: string }).v
+      let op
+      while ((op = takeOp('+', '-'))) {
         const b = toNumber(term())
         v = op === '+' ? toNumber(v) + b : toNumber(v) - b
       }
@@ -240,17 +258,13 @@ export function evaluateBook(book: BookSheet[]): CellValue[][][] {
     }
     const concat = (): Value => {
       let v = additive()
-      while (isOp('&')) {
-        i++
-        v = toText(v) + toText(additive())
-      }
+      while (takeOp('&')) v = toText(v) + toText(additive())
       return v
     }
 
     const v = concat()
     if (i < tokens.length) throw new FormulaError('лишний текст в конце формулы')
-    if (isRange(v)) throw new FormulaError('#VALUE!')
-    return v
+    return scalar(v)
   }
 
   return book.map((s, si) => s.cells.map((row, ri) => Array.from(row, (_, ci) => cellValue(si, ri + 1, ci + 1))))

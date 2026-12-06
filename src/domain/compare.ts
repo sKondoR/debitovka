@@ -1,16 +1,19 @@
 import { evaluateBook } from './formula'
+import { GENERAL } from './report'
 import type { BookSheet, CellValue, Diagnostic } from './types'
-import { date, num, orderKey, text } from './values'
+import { colNum, date, num, orderKey, text } from './values'
 
 /**
  * Сверка отчёта приложения с отчётом, который клиент собрал вручную.
- * Строки связываются по ключу: на первом листе — Менеджер, № заказа, Заказчик, Валюта (A–D),
- * на остальных — Менеджер и Заказчик (A–B). Одинаковые ключи связываются по порядку появления.
+ * Строки связываются по ключу: на первом листе — Менеджер, № заказа, Заказчик, Валюта,
+ * на остальных — Менеджер и Заказчик. Одинаковые ключи связываются по порядку появления.
  * У связанных строк сравниваются значения всех ячеек; строка без пары отмечается целиком.
  */
 
-/** Сколько первых колонок образуют ключ строки: первый лист, остальные листы. */
-const KEY_COLUMNS = { first: 4, other: 2 }
+/** Колонки ключа строки (с 1) по раскладке отчёта: в ОБЩАЯ и ДЗ они одни и те же. */
+const ORDER_KEY = [GENERAL.manager, GENERAL.number, GENERAL.customer, GENERAL.currency].map(colNum)
+/** Лист «ЗАКАЗЧИКИ ИТОГО ДЗ»: Менеджер и Заказчик в A и B (report.planCustomers). */
+const CUSTOMER_KEY = [1, 2]
 
 /** Разница сумм меньше полкопейки — не различие. */
 const MONEY_EPS = 0.005
@@ -59,9 +62,10 @@ const isEmpty = (v: CellValue) => text(v) === ''
 
 /** Значения совпадают: числа — с точностью до полкопейки (пусто = 0), даты — по дню, текст — без лишних пробелов. */
 export function sameValue(a: CellValue, b: CellValue): boolean {
+  if (isEmpty(a) && isEmpty(b)) return true
   const na = isEmpty(a) ? 0 : num(a)
   const nb = isEmpty(b) ? 0 : num(b)
-  if (na !== null && nb !== null && !(isEmpty(a) && isEmpty(b))) return Math.abs(na - nb) < MONEY_EPS
+  if (na !== null && nb !== null) return Math.abs(na - nb) < MONEY_EPS
   const da = date(a)
   const db = date(b)
   if (da !== null || db !== null) return da === db
@@ -72,13 +76,6 @@ export function sameValue(a: CellValue, b: CellValue): boolean {
 export function showValue(v: CellValue): string {
   if (typeof v === 'number') return v.toLocaleString('ru-RU', { maximumFractionDigits: 4 })
   return isEmpty(v) ? '—' : text(v)
-}
-
-/** Буква колонки: 1 → A, 28 → AB. */
-export function colLetter(col: number): string {
-  let s = ''
-  for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
-  return s
 }
 
 interface Line {
@@ -97,15 +94,20 @@ const lines = (values: CellValue[][] | undefined): Line[] => {
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
 
 function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], marks: BookCompare['marks']): SheetCompare {
-  const keyCols = sheet === 0 ? KEY_COLUMNS.first : KEY_COLUMNS.other
-  const keyCells = (l: Line) => l.cells.slice(0, keyCols)
-  const key = (l: Line) => range(keyCols).map((c) => orderKey(l.cells[c - 1] ?? null)).join('\u0000')
+  const keyCols = sheet === 0 ? ORDER_KEY : CUSTOMER_KEY
+  const keyCells = (l: Line) => keyCols.map((c) => l.cells[c - 1] ?? null)
+  const key = (l: Line) => keyCells(l).map(orderKey).join('\u0000')
   const label = (l: Line) => keyCells(l).filter((c) => !isEmpty(c)).map(showValue).join(' · ') || '(без ключа)'
   const width = (l: Line) => l.cells.reduce<number>((w, c, i) => (isEmpty(c) ? w : i + 1), 0)
 
   // Ручные строки по ключу, по порядку: каждая строка приложения берёт первую свободную.
   const queue = new Map<string, Line[]>()
-  for (const l of manual) queue.set(key(l), [...(queue.get(key(l)) ?? []), l])
+  for (const l of manual) {
+    const k = key(l)
+    const same = queue.get(k)
+    if (same) same.push(l)
+    else queue.set(k, [l])
+  }
 
   const rows: RowDiff[] = []
   for (const a of app) {
@@ -116,7 +118,7 @@ function compareSheet(name: string, sheet: number, app: Line[], manual: Line[], 
       continue
     }
     const cells: CellDiff[] = []
-    for (const col of range(Math.max(a.cells.length, m.cells.length))) {
+    for (let col = 1; col <= Math.max(a.cells.length, m.cells.length); col++) {
       const av = a.cells[col - 1] ?? null
       const mv = m.cells[col - 1] ?? null
       if (!sameValue(av, mv)) cells.push({ col, app: av, manual: mv })
@@ -167,12 +169,9 @@ export function compareSummary(sheets: SheetCompare[]) {
 /** Сообщения лога по сверке одного отчёта (title — «ОБЩАЯ» или «ДЗ»). */
 export function compareLog(title: string, r: BookCompare): Diagnostic[] {
   const n = compareSummary(r.sheets)
-  const same = !n.cells && !n.onlyApp && !n.onlyManual
-  return [
-    {
-      level: same ? 'info' : 'warn',
-      text: same ? `Сверка ${title}: различий нет.` : `Сверка ${title}: различий в ячейках ${n.cells}, строк только у приложения ${n.onlyApp}, только в вашем файле ${n.onlyManual}.`,
-    },
-    ...r.notes.map((note): Diagnostic => ({ level: 'warn', text: `Сверка ${title}: ${note}` })),
-  ]
+  const head: Diagnostic =
+    n.cells || n.onlyApp || n.onlyManual
+      ? { level: 'warn', text: `Сверка ${title}: различий в ячейках ${n.cells}, строк только у приложения ${n.onlyApp}, только в вашем файле ${n.onlyManual}.` }
+      : { level: 'info', text: `Сверка ${title}: различий нет.` }
+  return [head, ...r.notes.map((note): Diagnostic => ({ level: 'warn', text: `Сверка ${title}: ${note}` }))]
 }

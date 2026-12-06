@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { CompareView, ManualReports, ReportCompare } from '../application/compare'
 import type { SheetCompare } from '../domain/compare'
-import { colLetter, compareSummary, showValue } from '../domain/compare'
+import { compareSummary, showValue } from '../domain/compare'
 import { resultNames } from '../domain/files'
 import type { Settings } from '../domain/types'
-import { formatDate } from '../domain/values'
-import { appApi, errorText } from './app-api'
+import { colLetter, formatDate } from '../domain/values'
+import { appApi, errorText, fileName } from './app-api'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
@@ -17,8 +17,6 @@ const REPORTS: { key: keyof ManualReports; title: string; appName: (s: Settings)
   { key: 'general', title: 'ОБЩАЯ', appName: (s) => resultNames(s.reportDate).general },
   { key: 'debt', title: 'ДЗ', appName: (s) => resultNames(s.reportDate).debt },
 ]
-
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p
 
 function SheetDiff({ sheet }: { sheet: SheetCompare }) {
   const n = compareSummary([sheet])

@@ -3,7 +3,7 @@ import type { ManagerEdit } from '../domain/check'
 import type { Mark } from '../domain/compare'
 import type { Cell, Layout, PlannedRow } from '../domain/report'
 import type { BookCell, BookSheet, CellValue, Currency, GridRow, IsoDate, Rates } from '../domain/types'
-import { excelDate, formatDate } from '../domain/values'
+import { colLetter, colNum, excelDate, formatDate } from '../domain/values'
 
 const MONEY = '#,##0.00'
 const DATE = 'dd.mm.yyyy'
@@ -179,10 +179,9 @@ const DARK_RED = argb('C00000')
 /** Различие при сверке с ручным отчётом. */
 const DIFF = solid(argb('FF0000'))
 
-const colNum = (letter: string) => [...letter].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
 const colRange = (from: string, to: string) => {
   const out: string[] = []
-  for (let n = colNum(from); n <= colNum(to); n++) out.push(String.fromCharCode(64 + n))
+  for (let n = colNum(from); n <= colNum(to); n++) out.push(colLetter(n))
   return out
 }
 

@@ -30,6 +30,16 @@ export function date(v: CellValue): IsoDate | null {
   return `${y}-${mo!.padStart(2, '0')}-${d!.padStart(2, '0')}`
 }
 
+/** Номер колонки по букве: A → 1, AB → 28. */
+export const colNum = (letter: string) => [...letter].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
+
+/** Буква колонки по номеру: 1 → A, 28 → AB. */
+export function colLetter(col: number): string {
+  let s = ''
+  for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s
+}
+
 /** «2026-12-05» → «05.12.2026». */
 export function formatDate(iso: IsoDate): string {
   const [y, m, d] = iso.split('-')

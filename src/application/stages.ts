@@ -20,7 +20,7 @@ import { readSheet, writeManagerCopy, writeReport } from '../infra/xlsx'
 
 export type Log = (level: LogLevel, text: string) => void
 
-const logAll = (log: Log, list: Diagnostic[]) => {
+export const logAll = (log: Log, list: Diagnostic[]) => {
   for (const d of list) log(d.level, d.text)
 }
 
@@ -45,6 +45,12 @@ export async function isFile(p: string) {
   } catch {
     return false
   }
+}
+
+/** Ошибка записи или удаления файла; файл, открытый в Excel, — понятным текстом. */
+export function fileError(err: unknown, action: 'записать' | 'удалить', path: string): Error {
+  const code = (err as NodeJS.ErrnoException).code
+  return new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось ${action} ${path}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось ${action} ${path}: ${(err as Error).message}`)
 }
 
 async function requireDirs(pairs: [string, string][]) {
@@ -139,8 +145,7 @@ export async function resetReports(s: Settings, log: Log) {
       await rm(p)
       log('info', `Этап 2 сброшен: удалён ${p}. После проверки соберите отчёты заново.`)
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      throw new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось удалить ${p}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось удалить ${p}: ${(err as Error).message}`)
+      throw fileError(err, 'удалить', p)
     }
   }
 }

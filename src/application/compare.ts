@@ -2,11 +2,11 @@ import { mkdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { BookCompare } from '../domain/compare'
 import { compareBooks, compareLog } from '../domain/compare'
-import type { Settings } from '../domain/types'
+import type { BookSheet, Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import { readBook, writeMarked } from '../infra/xlsx'
 import type { Log } from './stages'
-import { isFile, resultsFolder } from './stages'
+import { fileError, isFile, logAll, resultsFolder } from './stages'
 
 /** Ручные отчёты клиента: путь к файлу или пустая строка, если файл не выбран. */
 export interface ManualReports {
@@ -46,33 +46,32 @@ export async function compareReports(s: Settings, manual: ManualReports, mark: b
 
   const reports: ReportCompare[] = []
   for (const p of pairs) {
-    let result: BookCompare
+    let books: [BookSheet[], BookSheet[]]
     try {
-      result = compareBooks(await readBook(p.appFile), await readBook(p.manualFile))
+      books = await Promise.all([readBook(p.appFile), readBook(p.manualFile)])
     } catch (err) {
       throw new Error(`Сверка ${p.title}: не удалось прочитать файлы: ${(err as Error).message}`)
     }
-    for (const d of compareLog(p.title, result)) log(d.level, d.text)
+    const result = compareBooks(...books)
+    logAll(log, compareLog(p.title, result))
     reports.push({ ...p, result })
   }
 
   const files: string[] = []
   if (mark) {
     await mkdir(folder.compare, { recursive: true })
-    for (const r of reports) {
-      for (const [src, marks, prefix] of [
-        [r.appFile, r.result.marks.app, 'приложение'],
-        [r.manualFile, r.result.marks.manual, 'вручную'],
-      ] as const) {
-        const dest = join(folder.compare, `${prefix} — ${basename(src)}`)
-        try {
-          await writeMarked(src, dest, marks)
-        } catch (err) {
-          const code = (err as NodeJS.ErrnoException).code
-          throw new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось записать ${dest}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось записать ${dest}: ${(err as Error).message}`)
-        }
-        files.push(dest)
+    const copies = reports.flatMap((r) => [
+      { src: r.appFile, marks: r.result.marks.app, prefix: 'приложение' },
+      { src: r.manualFile, marks: r.result.marks.manual, prefix: 'вручную' },
+    ])
+    for (const c of copies) {
+      const dest = join(folder.compare, `${c.prefix} — ${basename(c.src)}`)
+      try {
+        await writeMarked(c.src, dest, c.marks)
+      } catch (err) {
+        throw fileError(err, 'записать', dest)
       }
+      files.push(dest)
     }
     log('done', `Сверка: различия покрашены красным в копиях. Папка: ${folder.compare}.`)
   }

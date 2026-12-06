@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { currency, date, firmKey, formatDate, formatMoney, num, orderKey, similarity, text } from './values'
+import { colLetter, colNum, currency, date, firmKey, formatDate, formatMoney, num, orderKey, similarity, text } from './values'
+
+describe('колонки', () => {
+  it('буква ↔ номер', () => {
+    expect([colNum('A'), colNum('Z'), colNum('AB')]).toEqual([1, 26, 28])
+    expect([colLetter(1), colLetter(26), colLetter(28)]).toEqual(['A', 'Z', 'AB'])
+  })
+})
 
 describe('значения ячеек', () => {
   it('читает дату 1С текстом и число с пробелами', () => {
