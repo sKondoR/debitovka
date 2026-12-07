@@ -6,13 +6,11 @@
   "type": "module",
   "description": "Дебиторка: проверка файлов менеджеров по 1С и сборка отчётов ОБЩАЯ и ДЗ",
   "main": "dist/electron/main.cjs",
-  "dependencies": {
+  "devDependencies": {
     "@fontsource-variable/onest": "^5.3.1",
     "exceljs": "^4.4.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
-  "devDependencies": {
+    "react-dom": "^19.3.1",
     "@babel/core": "^8.1.5",
     "@rolldown/plugin-babel": "^0.3.2",
     "@types/node": "^26.6.11",
@@ -38,7 +36,9 @@
     "appId": "ru.debitorka.app",
     "productName": "Дебиторка",
     "directories": { "output": "release" },
-    "files": ["dist/**/*", "package.json"],
+    "files": ["dist/**/*", "!**/*.map", "package.json"],
+    "electronLanguages": ["ru", "en-US"],
+    "compression": "maximum",
     "win": { "target": "nsis", "icon": "src/electron/icon.png" },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
   }
