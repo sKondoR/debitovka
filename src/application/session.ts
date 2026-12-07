@@ -6,7 +6,7 @@ import type { CompareView, ManualReports } from './compare'
 import { compareReports } from './compare'
 import type { Log } from './io'
 import type { Prepared } from './stages'
-import { applyCheck, buildReports, builtReports, resetReports, runCheck } from './stages'
+import { applyCheck, buildReports, builtReports, hasCopies, resetReports, runCheck } from './stages'
 
 /** Итог проверки этапа A для экрана одобрения. */
 export interface CheckView {
@@ -26,8 +26,14 @@ export interface CheckView {
 export interface SessionState {
   check: CheckView | null
   letters: Letter[]
-  /** Отчёты за дату отчёта в папке результатов — по диску: после перезапуска и после сбоя этапа B тоже. */
+  /** Отчёты в папке результатов (последний комплект, дата — в имени) — по диску: после перезапуска и после сбоя этапа B тоже. */
   reports: string[]
+  /** Есть исправленные копии — по диску. */
+  copies: boolean
+  /** Можно начать проверку: нет проверки, которая ждёт одобрения. */
+  canCheck: boolean
+  /** Можно собрать отчёты: копии есть и нет проверки, которая ждёт одобрения (иначе отчёты соберутся из старых копий). */
+  canBuild: boolean
   /** Идёт этап или сверка: окно не даёт начать другой. */
   running: boolean
 }
@@ -37,6 +43,8 @@ export interface SessionSettings {
   get(): Settings
   /** Одобренные пары — в память сопоставлений. Возвращает добавленные. */
   remember(pairs: Mapping[]): Mapping[]
+  /** Отчёты, которые записало приложение (Settings.appReports). */
+  setAppReports(paths: string[]): void
 }
 
 export interface SessionDeps {
@@ -73,9 +81,21 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
   let checkRun = 0
 
   const letters = () => [...lettersA, ...lettersB]
-  const snapshot = () => ({ check: prepared && view(prepared, checkRun), letters: letters(), running })
-  const state = async (): Promise<SessionState> => ({ ...snapshot(), reports: await builtReports(books, settings.get()) })
-  // Состояние снимается в момент события, с диска дочитываются только отчёты. Окну — по порядку: позднее не обгонит раннее.
+  // Проверка ждёт одобрения. Пустая (ни один менеджер не прошёл) не ждёт: одобрять нечего.
+  const pending = () => !!prepared?.length
+  const snapshot = () => ({ check: prepared && view(prepared, checkRun), letters: letters(), running, canCheck: !pending() })
+  type Snapshot = ReturnType<typeof snapshot>
+  /** Снимок плюс то, что лежит на диске: отчёты и копии читаются параллельно. */
+  const withDisk = async (snap: Snapshot, s: Settings): Promise<SessionState> => {
+    const [reports, copies] = await Promise.all([builtReports(books, s), hasCopies(books, s)])
+    return { ...snap, reports, copies, canBuild: copies && snap.canCheck }
+  }
+  const state = () => withDisk(snapshot(), settings.get())
+  const track = (paths: string[]) => settings.setAppReports(paths)
+  const notPending = () => {
+    if (pending()) throw new Error('Сначала одобрите выбранное на экране одобрения.')
+  }
+  // Состояние снимается в момент события, с диска дочитываются только отчёты и копии. Окну — по порядку: позднее не обгонит раннее.
   let published = Promise.resolve()
   const publish = () => {
     if (!onState) return
@@ -83,7 +103,7 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
     const s = settings.get()
     // Сбой одного события не обрывает цепочку: следующие состояния дойдут до окна.
     published = published
-      .then(async () => onState({ ...snap, reports: await builtReports(books, s) }))
+      .then(async () => onState(await withDisk(snap, s)))
       .catch((err: unknown) => log('error', `Состояние этапов не передано окну: ${(err as Error).message}`))
   }
   const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -106,9 +126,10 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
     /** Этап A, шаг 1. Сброс этапа B — только после удачной проверки: при ошибке отчёты остаются. */
     check: () =>
       locked(async () => {
+        notPending()
         const s = settings.get()
         const next = await runCheck(books, s, log)
-        await resetReports(books, s, log)
+        await resetReports(books, s, log, track)
         lettersB = []
         prepared = next
         checkRun++
@@ -125,10 +146,23 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
         if (added.length) log('info', `Запомнено сопоставлений: ${added.length}.`)
       }),
 
+    /**
+     * Отмена проверки, которая ждёт одобрения: копии, письма проверки и память сопоставлений не меняются.
+     * Отчёты, удалённые при проверке, остаются удалёнными: их можно собрать из прежних копий.
+     */
+    cancelCheck: async () => {
+      if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')
+      if (!prepared) return
+      prepared = null
+      log('info', 'Проверка отменена: исправленные копии не менялись.')
+      publish()
+    },
+
     /** Этап B: отчёты по каталогу REPORTS и письма о дате оплаты. */
     build: () =>
       locked(async () => {
-        lettersB = await buildReports(books, settings.get(), log)
+        notPending()
+        lettersB = await buildReports(books, settings.get(), log, track)
       }),
 
     letter: (id: string) => letters().find((l) => l.id === id),

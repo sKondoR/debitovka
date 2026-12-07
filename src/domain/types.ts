@@ -93,4 +93,6 @@ export interface Settings {
   }
   mappings: Mapping[]
   letters: LetterTemplates
+  /** Отчёты, которые записало приложение (полные пути). Сборка и проверка удаляют только их: чужой файл с похожим именем не трогают. */
+  appReports: string[]
 }

@@ -99,6 +99,10 @@ export async function createSettings(deps: SettingsDeps) {
       if (added.length) internal({ mappings: [...current.mappings, ...added] })
       return added
     },
+    /** Отчёты, которые записало приложение: только их сборка и проверка потом удаляют. */
+    setAppReports(paths: string[]) {
+      internal({ appReports: paths })
+    },
     refreshRates,
     /** Отложенную запись — сейчас: перед выходом и в тестах. */
     async flush() {

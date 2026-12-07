@@ -155,6 +155,18 @@ const PATHS = {
     </>
   ),
   play: <path d="M6 3v18l15-9z" />,
+  panelClose: (
+    <>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18m7-6-3-3 3-3" />
+    </>
+  ),
+  panelOpen: (
+    <>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18m5-12 3 3-3 3" />
+    </>
+  ),
   coins: (
     <>
       <circle cx="8" cy="8" r="6" />
@@ -176,7 +188,8 @@ export type IconName = keyof typeof PATHS
 export function Icon(props: { name: IconName; size?: number }) {
   const size = props.size ?? 18
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    // Вращается только значок загрузки: неактивная кнопка без работы стоит на месте.
+    <svg className="icon" data-spin={props.name === 'loader' || undefined} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {PATHS[props.name]}
     </svg>
   )

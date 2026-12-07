@@ -106,14 +106,15 @@ a:hover { text-decoration-color: currentColor; }
 .layout {
   --side-w: 252px;
   display: grid;
-  grid-template-columns: var(--side-w) auto minmax(0, 1fr);
+  grid-template-columns: var(--side-w) auto minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas: 'brand head head' 'side tabs work';
+  grid-template-areas: 'brand head head date' 'side tabs work work';
   height: 100vh;
   background: linear-gradient(to right, var(--shell) var(--side-w), var(--frame) var(--side-w));
 }
 
-.brand { grid-area: brand; align-self: baseline; display: flex; align-items: baseline; gap: 11px; padding: 22px 22px 0; color: var(--shell-ink); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+/* Центр знака — на оси значков разделов (35px): при сворачивании столбца знак не сдвигается. */
+.brand { grid-area: brand; align-self: baseline; display: flex; align-items: baseline; gap: 11px; padding: 22px 22px 0 17px; color: var(--shell-ink); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
 .brand-mark { align-self: center; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--lime); color: var(--on-lime); }
 /* Строка имени высотой со знак: текст по центру знака, а его базовая линия — базовая линия логотипа. */
 .brand-name { line-height: 36px; }
@@ -126,6 +127,10 @@ a:hover { text-decoration-color: currentColor; }
 .frame-head button.help-btn:hover:not(:disabled) { background: var(--frame-hover); color: var(--frame-ink); }
 .frame-head > button.danger { flex: none; margin-left: auto; border-color: var(--frame-line); background: transparent; color: var(--frame-err); }
 .frame-head > button.danger:hover:not(:disabled) { background: var(--frame-hover); }
+/* Дата отчёта — тёмная панель в правом верхнем углу, видна на всех страницах */
+.head-date { grid-area: date; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 0 24px; background: var(--shell); color: var(--shell-ink); white-space: nowrap; }
+.head-date > span { font-size: 13px; color: var(--shell-muted); }
+.head-date > b { font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 
 .sidebar {
   grid-area: side;
@@ -159,12 +164,25 @@ a:hover { text-decoration-color: currentColor; }
 .nav-item:hover:not(:disabled) { background: var(--shell-2); color: var(--shell-ink); }
 .nav-item.active { color: var(--lime); background: transparent; }
 .nav-item.active::before { content: ''; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lime); }
+.side-toggle { margin-top: auto; }
+/*
+ * Свёрнутый столбец: только значки. Ширина 70px — середина на оси значков (35px), отступы те же, что в развёрнутом:
+ * значки не сдвигаются ни по горизонтали, ни по вертикали (подпись «Разделы» скрыта, но держит высоту).
+ */
+@media (min-width: 861px) {
+  .layout.side-collapsed { --side-w: 70px; }
+  .side-collapsed .brand { padding-right: 0; }
+  .side-collapsed .sidebar { overflow-x: hidden; }
+  .side-collapsed .nav-label { display: none; }
+  /* Название остаётся в строке нулевой ширины: по нему знак выровнен с заголовком шапки */
+  .side-collapsed .brand-name { width: 0; overflow: hidden; }
+  .side-collapsed .nav-title { visibility: hidden; }
+}
 .nav-text { display: flex; flex-direction: column; min-width: 0; }
 .nav-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-host { font-size: 12px; font-weight: 400; color: var(--shell-muted); }
 .nav-add { color: var(--shell-ink); }
 .nav-add .nav-plus { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px dashed var(--shell-muted); }
-.nav-spacer { flex: 1; min-height: 16px; }
 
 
 /* Поле: скругление в углу рамы; прокручивается только содержимое страницы. */
@@ -199,12 +217,34 @@ button.help-btn:hover:not(:disabled) { background: var(--surface-2); color: var(
 .help-pop:not(:popover-open) { opacity: 0; transform: translateY(8px) scale(0.98); }
 @starting-style { .help-pop:popover-open { opacity: 0; transform: translateY(8px) scale(0.98); } }
 .help-pop::backdrop { background: rgb(18 19 17 / 0.3); }
-.help-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* Заголовок окна справки стоит на месте при прокрутке: отрицательные поля закрывают отступ окна, иначе над ним виден текст */
+.help-head { position: sticky; top: -22px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -22px -24px 0; padding: 22px 24px 8px; background: var(--surface); }
 .help-pop h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 650; color: var(--ink-2); }
 .help-pop p { line-height: 1.55; }
 .help-pop ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; line-height: 1.55; }
+/* Окно подтверждения: поверх затемнённого экрана, крупнее обычного текста. Что удалится или перепишется — красным. */
+.confirm-pop { width: min(560px, calc(100vw - 32px)); max-height: min(85vh, 720px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); box-shadow: 0 24px 64px -24px rgb(0 0 0 / 0.5); }
+.confirm-pop::backdrop { background: rgb(18 19 17 / 0.45); }
+.confirm-body { display: flex; flex-direction: column; gap: 18px; padding: 26px 28px 24px; font-size: 16px; line-height: 1.5; }
+.confirm-pop h3 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+.confirm-notes { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.confirm-notes > li.is-danger { padding: 12px 16px; border-radius: var(--radius-ctl); background: var(--err-soft); color: var(--err); font-weight: 600; }
+.confirm-files { margin: 6px 0 0; padding-left: 20px; font-size: 14.5px; font-weight: 500; }
+.confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.confirm-actions button { min-height: 44px; padding: 0 22px; font-size: 15px; }
 .help-example { display: flex; flex-direction: column; gap: 2px; margin-top: 16px; padding: 12px 14px; border-radius: var(--radius-ctl); background: var(--lime-soft); }
 .help-example > span { font-size: 12.5px; font-weight: 650; color: var(--lime-ink); }
+.help-flow { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 6px 0 4px; }
+.help-flow-from { display: flex; justify-content: center; gap: 8px; width: 100%; }
+.help-flow-from > .help-folder { flex: 1 1 0; max-width: 260px; }
+.help-flow-via { display: flex; flex-direction: column; align-items: center; font-size: 12.5px; color: var(--muted); }
+.help-flow-via > span { font-size: 18px; line-height: 1.2; color: var(--ink-2); }
+.help-folder { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--surface-2); color: var(--muted); }
+.help-folder.result { width: min(100%, 260px); border-color: transparent; background: var(--lime-soft); color: var(--lime-ink); }
+.help-folder > div { display: flex; flex-direction: column; gap: 2px; }
+.help-folder b { font-weight: 650; color: var(--ink); }
+.help-folder span { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.help-folder .help-file { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
 
 .meter { flex-basis: 100%; height: 6px; margin-top: 2px; border-radius: 999px; background: var(--shell-2); overflow: hidden; }
 .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--lime); transform-origin: left; animation: meter-in 900ms var(--ease-out) both; }
@@ -303,6 +343,8 @@ button.ai { background: var(--lime); border-color: var(--lime); color: var(--on-
 button.ai:hover:not(:disabled) { background: var(--lime-hover); border-color: var(--lime-hover); }
 button.danger { color: var(--err); }
 button.danger:hover:not(:disabled) { background: var(--err-soft); border-color: transparent; }
+button.primary.danger { background: var(--err); border-color: var(--err); color: var(--surface); }
+button.primary.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 85%, var(--ink)); border-color: transparent; }
 button.link { min-height: 0; border: 0; background: none; padding: 0; color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 button.link:hover:not(:disabled) { background: none; }
 
@@ -377,10 +419,11 @@ button.log-toggle:hover:not(:disabled) { background: var(--shell-2); border-colo
 
 @media (max-width: 860px) {
   /* Сверху тёмная полоса (знак и сайдбар), под ней салатовые шапка и ряд вкладок, ниже поле. */
-  .layout { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: 'brand side' 'head head' 'tabs tabs' 'work work'; background: var(--frame); }
+  .layout { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: 'brand side date' 'head head head' 'tabs tabs tabs' 'work work work'; background: var(--frame); }
+  .head-date { padding: 6px 14px 6px 8px; }
   .brand { align-self: stretch; align-items: center; padding: 10px 4px 10px 12px; background: var(--shell); }
   .sidebar { flex-direction: row; align-items: center; gap: 4px; padding: 10px 12px; background: var(--shell); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
-  .brand-name, .nav-title, .nav-spacer { display: none; }
+  .brand-name, .nav-title, .side-toggle { display: none; }
   .nav-item { width: auto; flex: none; }
   .nav-item.active { background: var(--shell-2); }
   .nav-item.active::before { display: none; }
@@ -430,11 +473,6 @@ input[type='checkbox'].switch:checked::before { transform: translateX(14px); }
 }
 input[aria-invalid='true'] { border-color: var(--err); }
 
-/* Карточка даты отчёта внизу сайдбара: фон поля, как у содержимого. */
-.side-card { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--ground); color: var(--ink); }
-.side-card .muted { font-size: 12px; }
-.side-card-value { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
-
 /* Менеджеры: поля прямо в таблице. */
 .managers-table td { vertical-align: middle; padding: 8px 10px; }
 .managers-table input:not([type='checkbox']) { width: 100%; min-height: 38px; padding: 8px 12px; }
@@ -444,6 +482,8 @@ input[aria-invalid='true'] { border-color: var(--err); }
 .rates { display: flex; flex-wrap: wrap; gap: 12px 28px; }
 .rate-code { min-width: 44px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .rates-block { display: flex; flex-direction: column; gap: 14px; }
+/* Курсы — каждый в своей строке; цвета валют на вкладке «Правила» остаются в ряд */
+.rates-block > .rates { flex-direction: column; align-items: flex-start; gap: 10px; }
 /* Курс, изменённый вручную: отличается от загруженного с сервиса. */
 input.is-changed { border-color: var(--warn); background: var(--warn-soft); }
 .changed-text { color: var(--warn); font-weight: 600; }
@@ -458,7 +498,7 @@ input.color-input { width: 52px; min-height: 36px; padding: 3px; cursor: pointer
 .stage { justify-content: flex-start; }
 .stage > button.primary { align-self: flex-start; margin-top: auto; }
 .stage-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lime); color: var(--on-lime); font-weight: 700; font-size: 13px; margin-right: 4px; }
-button .icon[data-spin], .stage button:disabled .icon, .rates-block button:disabled .icon { animation: spin 900ms linear infinite; }
+button .icon[data-spin] { animation: spin 900ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .file-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .file-list button.link { gap: 6px; text-decoration: none; }
@@ -500,6 +540,7 @@ button .icon[data-spin], .stage button:disabled .icon, .rates-block button:disab
 
 /* Лог внутри страницы задач */
 .log.in-page { margin: 0; height: min(340px, 45vh); flex: none; }
+.log.in-page.collapsed { height: 60px; }
 .log-line.lvl-done { color: var(--lime); }
 .lvl-info { color: var(--shell-ink); }
 /* Подпись в шапке страницы и поля в строку (из _seo-factory). */

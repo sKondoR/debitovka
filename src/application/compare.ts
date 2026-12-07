@@ -31,7 +31,7 @@ async function compareOne(books: Books, p: { appFile: string; manualFile: string
 
 /**
  * Сверка отчётов приложения за дату отчёта с ручными отчётами клиента.
- * mark: копии обоих файлов с красным фоном в различиях — в <результаты>/<дата>/сверка/. Сами файлы не меняются.
+ * mark: копии обоих файлов с красным фоном в различиях — в папку «сверка» рядом с папкой результатов. Сами файлы не меняются.
  * Итог сверки пишется в лог только без mark: покраска идёт после «Сверить», её итог уже в логе.
  */
 export async function compareReports(books: Books, s: Settings, manual: ManualReports, mark: boolean, log: Log): Promise<CompareView> {

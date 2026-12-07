@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { createPortal } from 'react-dom'
-import { HELP, type HelpTopic } from './help-texts'
+import { HELP, type FlowFolder, type HelpTopic } from './help-texts'
 import { Icon } from './Icon'
 
 /**
@@ -23,6 +23,20 @@ export function Help({ topic }: { topic: HelpTopic }) {
               <Icon name="x" size={16} />
             </button>
           </div>
+          {h.flow && (
+            <div className="help-flow" role="img" aria-label={`${h.flow.from.map((f) => f.title).join(' и ')} → ${h.flow.to.title}`}>
+              <div className="help-flow-from">
+                {h.flow.from.map((f) => (
+                  <Folder key={f.title} folder={f} />
+                ))}
+              </div>
+              <div className="help-flow-via">
+                <span aria-hidden="true">↓</span>
+                {h.flow.via}
+              </div>
+              <Folder folder={h.flow.to} result />
+            </div>
+          )}
           <h4>Зачем</h4>
           <p>{h.why}</p>
           <h4>Как заполнять</h4>
@@ -41,5 +55,23 @@ export function Help({ topic }: { topic: HelpTopic }) {
         document.body,
       )}
     </>
+  )
+}
+
+function Folder({ folder, result }: { folder: FlowFolder; result?: boolean }) {
+  return (
+    <div className={result ? 'help-folder result' : 'help-folder'}>
+      <Icon name="folder" size={16} />
+      <div>
+        <b>{folder.title}</b>
+        {folder.note && <span>{folder.note}</span>}
+        {folder.files?.map((f) => (
+          <span key={f} className="help-file">
+            <Icon name="table" size={14} />
+            {f}
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }
