@@ -9,7 +9,7 @@ import { todayIso } from '../domain/settings'
 import { disk } from '../infra/disk'
 import { openOutlookDraft } from '../infra/outlook'
 import { settingsStore } from '../infra/settings-store'
-import type { AppApi, AppEvents, LogLine, Reply } from './api'
+import type { AppApi, AppEvents, LogLine } from './api'
 import { INVOKE } from './api'
 
 // Русская локаль Chromium: поле даты показывает «05.12.2026», а не «12/05/2026».
@@ -67,7 +67,11 @@ async function main() {
 
   const handlers: Handlers = {
     getSettings: () => settings.get(),
-    changeSettings: (patch) => settings.change(patch),
+    changeSettings(patch) {
+      settings.change(patch)
+      // Другая дата отчёта или папка результатов — другие отчёты на диске.
+      if (patch.reportDate !== undefined || patch.paths !== undefined) session.refresh()
+    },
     refreshRates: (force) => settings.refreshRates(force),
     async pickPath(kind) {
       const res = await dialog.showOpenDialog(win, kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
@@ -97,15 +101,15 @@ async function main() {
       await shell.openPath(path)
     },
   }
-  // Ошибка запроса — в лог и окну текстом: окно покажет её у кнопки.
+  // Ошибка запроса — в лог и дальше в окно: окно покажет её у кнопки (preload убирает префикс Electron).
   for (const name of INVOKE) {
     const fn = handlers[name] as (...args: unknown[]) => unknown
-    ipcMain.handle(name, async (_e, ...args: unknown[]): Promise<Reply<unknown>> => {
+    ipcMain.handle(name, async (_e, ...args: unknown[]) => {
       try {
-        return { ok: true, value: await fn(...args) }
+        return await fn(...args)
       } catch (err) {
         log('error', (err as Error).message)
-        return { ok: false, error: (err as Error).message }
+        throw err
       }
     })
   }

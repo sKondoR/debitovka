@@ -89,9 +89,9 @@ export async function applyCheck(books: Books, prepared: Prepared[], approved: S
 /** Отчёты за дату отчёта, которые лежат в папке результатов. */
 export async function builtReports(books: Books, s: Settings): Promise<string[]> {
   if (!s.paths.resultsDir) return []
-  const out: string[] = []
-  for (const r of resultsFolder(s).reports) if (await books.exists(r.path)) out.push(r.path)
-  return out
+  const paths = resultsFolder(s).reports.map((r) => r.path)
+  const found = await Promise.all(paths.map((p) => books.exists(p)))
+  return paths.filter((_, i) => found[i])
 }
 
 /**

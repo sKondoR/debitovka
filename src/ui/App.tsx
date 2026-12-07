@@ -46,15 +46,9 @@ export function App() {
       setSettings(s)
       void api.refreshRates(false)
     })
+    void api.sessionState().then(setSession)
     return () => off.forEach((f) => f())
   }, [])
-
-  // Отчёты на диске зависят от даты отчёта и папки результатов.
-  const reportDate = settings?.reportDate
-  const resultsDir = settings?.paths.resultsDir
-  useEffect(() => {
-    if (reportDate !== undefined) void appApi().sessionState().then(setSession)
-  }, [reportDate, resultsDir])
 
   /** Правка настроек: сразу на экране и в процессе — только изменённые поля. */
   const change = (next: Settings) => {

@@ -22,11 +22,11 @@ export interface CompareView {
   files: string[]
 }
 
-async function compareOne(books: Books, p: { appFile: string; manualFile: string; layout: Report['layout'] }, s: Settings): Promise<BookCompare> {
+async function compareOne(books: Books, p: { appFile: string; manualFile: string }, layout: Report['layout'], s: Settings): Promise<BookCompare> {
   if (!(await books.exists(p.appFile))) throw new Error(`Нет отчёта приложения ${p.appFile}. Сначала соберите отчёты на ${formatDate(s.reportDate)} (вкладка «Задачи и логи»).`)
   await books.requireFile(p.manualFile, 'ваш файл')
   const [app, manual] = await Promise.all([books.readBook(p.appFile), books.readBook(p.manualFile)])
-  return compareBooks(app, manual, p.layout)
+  return compareBooks(app, manual, layout)
 }
 
 /**
@@ -44,15 +44,15 @@ export async function compareReports(books: Books, s: Settings, manual: ManualRe
   if (!pairs.length) throw new Error('Выберите хотя бы один свой отчёт: ОБЩАЯ или ДЗ.')
 
   const reports: ReportCompare[] = []
-  for (const p of pairs) {
+  for (const { layout, ...p } of pairs) {
     try {
-      const result = await compareOne(books, p, s)
+      const result = await compareOne(books, p, layout, s)
       if (!mark) logAll(log, compareLog(p.title, result))
-      reports.push({ title: p.title, appFile: p.appFile, manualFile: p.manualFile, result })
+      reports.push({ ...p, result })
     } catch (err) {
       const error = `Сверка ${p.title}: ${(err as Error).message}`
       log('error', error)
-      reports.push({ title: p.title, appFile: p.appFile, manualFile: p.manualFile, error })
+      reports.push({ ...p, error })
     }
   }
 

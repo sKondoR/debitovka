@@ -43,7 +43,7 @@ export interface SessionDeps {
   settings: SessionSettings
   books: Books
   log: Log
-  /** Новое состояние для окна: в начале и в конце каждого этапа и сверки, даже при ошибке. */
+  /** Новое состояние для окна: в начале и в конце каждого этапа и сверки (даже при ошибке) и по refresh. Других путей у состояния к окну нет. */
   onState?: (state: SessionState) => void
 }
 
@@ -72,17 +72,16 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
   let running = false
   let checkRun = 0
 
-  const state = async (): Promise<SessionState> => ({
-    check: prepared && view(prepared, checkRun),
-    letters: [...lettersA, ...lettersB],
-    reports: await builtReports(books, settings.get()),
-    running,
-  })
-  // Состояния уходят окну по порядку: позднее не обгонит раннее.
+  const letters = () => [...lettersA, ...lettersB]
+  const snapshot = () => ({ check: prepared && view(prepared, checkRun), letters: letters(), running })
+  const state = async (): Promise<SessionState> => ({ ...snapshot(), reports: await builtReports(books, settings.get()) })
+  // Состояние снимается в момент события, с диска дочитываются только отчёты. Окну — по порядку: позднее не обгонит раннее.
   let published = Promise.resolve()
   const publish = () => {
     if (!onState) return
-    published = published.then(async () => onState(await state())).catch(() => {})
+    const snap = snapshot()
+    const s = settings.get()
+    published = published.then(async () => onState({ ...snap, reports: await builtReports(books, s) }))
   }
   const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
     if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')
@@ -95,17 +94,15 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
       publish()
     }
   }
-  const stage = async (fn: () => Promise<void>): Promise<SessionState> => {
-    await locked(fn)
-    return state()
-  }
 
   return {
     state,
+    /** Состояние — окну заново: сменились дата отчёта или папка результатов, отчёты на диске другие. */
+    refresh: publish,
 
     /** Этап A, шаг 1. Сброс этапа B — только после удачной проверки: при ошибке отчёты остаются. */
     check: () =>
-      stage(async () => {
+      locked(async () => {
         const s = settings.get()
         const next = await runCheck(books, s, log)
         await resetReports(books, s, log)
@@ -116,7 +113,7 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
 
     /** Этап A, шаг 2: копии и письма по одобренным предложениям (ids), новые пары — в память. */
     approve: (ids: string[]) =>
-      stage(async () => {
+      locked(async () => {
         if (!prepared?.length) throw new Error('Сначала нажмите «Проверить файлы менеджеров».')
         const res = await applyCheck(books, prepared, new Set(ids), settings.get(), log)
         prepared = null
@@ -127,11 +124,11 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
 
     /** Этап B: отчёты по каталогу REPORTS и письма о дате оплаты. */
     build: () =>
-      stage(async () => {
+      locked(async () => {
         lettersB = await buildReports(books, settings.get(), log)
       }),
 
-    letter: (id: string) => [...lettersA, ...lettersB].find((l) => l.id === id),
+    letter: (id: string) => letters().find((l) => l.id === id),
 
     /** Сверка отчётов за дату отчёта с ручными отчётами клиента; mark — покрасить различия в копиях. Состояние этапов не меняет. */
     compare: (manual: ManualReports, mark: boolean): Promise<CompareView> => locked(() => compareReports(books, settings.get(), manual, mark, log)),

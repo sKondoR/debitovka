@@ -4,14 +4,15 @@ import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { evaluateBook, isFormula } from '../domain/formula'
-import { defaultSettings, toRemember } from '../domain/settings'
-import type { LogLevel, Mapping, Settings } from '../domain/types'
+import { defaultSettings } from '../domain/settings'
+import type { LogLevel, Settings } from '../domain/types'
 import { disk } from '../infra/disk'
 import { readBook } from '../infra/xlsx'
 import { createBooks } from './books'
 import { resultsFolder } from './results'
-import type { SessionState } from './session'
+import type { SessionSettings, SessionState } from './session'
 import { createSession } from './session'
+import { createSettings } from './settings'
 
 const REFS = join(process.cwd(), 'refs files')
 const d = (s: string) => new Date(`${s}T00:00:00Z`)
@@ -59,16 +60,16 @@ describe('сессия этапов на синтетических файлах
   const lines: [LogLevel, string][] = []
   const log = (l: LogLevel, t: string) => lines.push([l, t])
   const states: SessionState[] = []
-  const settings = {
-    get: () => s,
-    remember: (pairs: Mapping[]) => {
-      const added = toRemember(s, pairs)
-      s = { ...s, mappings: [...s.mappings, ...added] }
-      return added
-    },
-  }
+  // Настоящий владелец настроек: память сопоставлений пишет его remember. Создаётся, когда настройки готовы.
+  let owner: SessionSettings
+  const settings: SessionSettings = { get: () => owner.get(), remember: (pairs) => owner.remember(pairs) }
   const books = createBooks(disk)
   const session = createSession({ settings, books, log, onState: (st) => states.push(st) })
+  /** Этап, затем состояние сессии: окно получает его событием, тест — запросом. */
+  const after = async (step: Promise<void>) => {
+    await step
+    return session.state()
+  }
 
   beforeAll(async () => {
     const root = await mkdtemp(join(tmpdir(), 'debitorka-'))
@@ -85,8 +86,11 @@ describe('сессия этапов на синтетических файлах
     s.rates = { USD: 80, EUR: 90, CNY: 11 }
     s.rules.rememberMappings = true
     s.managers = [{ id: 'm1', lastName: 'Иванов', firstName: 'Иван', email: 'i@x.ru', manualPay1C: true }]
+    s.openedOn = '2026-12-07'
     await managerFile(join(s.paths.managersDir, 'Иванов ДЗ 01.12.xlsx'))
     await oneCFile(join(s.paths.oneCDir, 'Иванов 1С 01.12.xlsx'))
+    const store = { load: async () => s, save: async () => {} }
+    owner = await createSettings({ store, today: s.openedOn, fetch: () => Promise.reject(new Error('нет сети')), log, emit: () => {} })
   })
 
   it('одобрение без проверки — ошибка', async () => {
@@ -94,17 +98,17 @@ describe('сессия этапов на синтетических файлах
   })
 
   it('этап A: экран одобрения, копия с правками, письмо, память сопоставлений', async () => {
-    const checked = await session.check()
+    const checked = await after(session.check())
     expect(checked.check?.managers).toHaveLength(1)
     const m = checked.check!.managers[0]!
     expect(m.proposals.map((p) => p.kind).sort()).toEqual(['firm', 'paid'])
     expect([m.missingCount, m.greyCount]).toEqual([1, 1])
 
-    const approved = await session.approve(m.proposals.map((p) => p.id))
+    const approved = await after(session.approve(m.proposals.map((p) => p.id)))
     expect(approved.check).toBeNull()
     expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
     expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
-    expect(s.mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
+    expect(owner.get().mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])
     // Окно получает состояние событием: «идёт этап» в начале, итог в конце.
     await expect.poll(() => states.at(-1)?.running).toBe(false)
     expect(states.slice(-2).map((st) => [st.running, st.letters.length])).toEqual([
@@ -125,7 +129,7 @@ describe('сессия этапов на синтетических файлах
   })
 
   it('этап B: ОБЩАЯ и ДЗ с формулами и курсами, письмо о дате оплаты', async () => {
-    const built = await session.build()
+    const built = await after(session.build())
     const folder = resultsFolder(s)
     expect(built.reports).toEqual([join(folder.dir, 'ОБЩАЯ ДЗ 05.12.2026.xlsx'), join(folder.dir, 'ДЗ 05.12.2026.xlsx')])
     expect(built.letters.map((l) => l.id)).toEqual(['A-m1', 'B-m1'])
@@ -238,7 +242,7 @@ describe('сессия этапов на синтетических файлах
 
   it('новая проверка сбрасывает этап B: отчёты, файлы и письма о дате оплаты', async () => {
     const folder = resultsFolder(s)
-    const checked = await session.check()
+    const checked = await after(session.check())
     expect(checked.reports).toEqual([])
     expect(checked.letters.map((l) => l.id)).toEqual(['A-m1'])
     for (const { path } of folder.reports) await expect(access(path)).rejects.toThrow()
@@ -248,7 +252,7 @@ describe('сессия этапов на синтетических файлах
     const m = checked.check!.managers[0]!
     expect(m.proposals.map((p) => p.kind)).toEqual(['paid'])
     await session.approve(m.proposals.map((p) => p.id))
-    expect(s.mappings).toHaveLength(1)
+    expect(owner.get().mappings).toHaveLength(1)
   })
 
   it('этап во время другого этапа — ошибка', async () => {

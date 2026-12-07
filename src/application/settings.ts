@@ -18,8 +18,6 @@ export interface SettingsDeps {
   delay?: number
 }
 
-export type SettingsOwner = Awaited<ReturnType<typeof createSettings>>
-
 /**
  * Настройки, пока работает процесс, — единственный владелец. Пишут в них три стороны:
  * окно (поля верхнего уровня), сессия этапов (новые пары памяти сопоставлений), загрузка курсов (курсы на дату отчёта).
@@ -36,7 +34,7 @@ export async function createSettings(deps: SettingsDeps) {
   if (current !== saved) await deps.store.save(current)
   let timer: ReturnType<typeof setTimeout> | null = null
   let saving: Promise<void> = Promise.resolve()
-  // Номер последнего запроса курсов: ответ на устаревший запрос не меняет состояние загрузки.
+  // Номер последнего запроса курсов. Смена даты отчёта тоже меняет номер: состояние загрузки и ошибку окну даёт только последний запрос.
   let ratesReq = 0
 
   // Записи идут по одной: хранилище пишет через один и тот же временный файл. Каждая берёт настройки на момент записи.
@@ -74,8 +72,7 @@ export async function createSettings(deps: SettingsDeps) {
       if (next !== current) internal({ rates: next.rates, ratesApi: next.ratesApi })
       if (req === ratesReq) deps.emit({ kind: 'rates', busy: false, error: null })
     } catch (err) {
-      // Ошибку запроса на прежнюю дату отчёта окну не показываем: на экране уже другая дата.
-      if (req !== ratesReq || date !== current.reportDate) return
+      if (req !== ratesReq) return
       deps.log('error', (err as Error).message)
       deps.emit({ kind: 'rates', busy: false, error: (err as Error).message })
     }
@@ -88,7 +85,11 @@ export async function createSettings(deps: SettingsDeps) {
       const dateChanged = patch.reportDate !== undefined && patch.reportDate !== current.reportDate
       current = { ...current, ...patch }
       schedule()
-      if (dateChanged) void refreshRates(false)
+      if (!dateChanged) return
+      // Запрос на прежнюю дату больше не про экран: снимаем «идёт загрузка», курсы на новую дату — если их нет.
+      ratesReq++
+      deps.emit({ kind: 'rates', busy: false, error: null })
+      void refreshRates(false)
     },
     /** Одобренные пары — в память сопоставлений: только новые и только при включённой памяти. Возвращает добавленные. */
     remember(pairs: Mapping[]): Mapping[] {

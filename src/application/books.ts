@@ -7,12 +7,6 @@ import type { BookSheet, GridRow } from '../domain/types'
 import type { Disk } from '../infra/disk'
 import type { ReportInput } from '../infra/xlsx'
 
-/** Ошибка записи или удаления файла; файл, открытый в Excel, — понятным текстом. */
-function fileError(err: unknown, action: 'записать' | 'удалить', path: string): Error {
-  const code = (err as NodeJS.ErrnoException).code
-  return new Error(code === 'EBUSY' || code === 'EPERM' ? `Не удалось ${action} ${path}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось ${action} ${path}: ${(err as Error).message}`)
-}
-
 export type Books = ReturnType<typeof createBooks>
 
 /**
@@ -21,6 +15,12 @@ export type Books = ReturnType<typeof createBooks>
  * Запись сама создаёт папку назначения.
  */
 export function createBooks(disk: Disk) {
+  /** Ошибка записи или удаления. Файл занят (EBUSY) или есть, но не даётся (EPERM), — он открыт в Excel. Нет прав на папку — общим текстом. */
+  const fileError = async (err: unknown, action: 'записать' | 'удалить', path: string) => {
+    const code = (err as NodeJS.ErrnoException).code
+    const open = code === 'EBUSY' || (code === 'EPERM' && (await disk.kind(path)) === 'file')
+    return new Error(open ? `Не удалось ${action} ${path}: файл открыт в Excel. Закройте его и повторите.` : `Не удалось ${action} ${path}: ${(err as Error).message}`)
+  }
   const read = async <T>(path: string, fn: (path: string) => Promise<T>): Promise<T> => {
     try {
       return await fn(path)
@@ -29,16 +29,11 @@ export function createBooks(disk: Disk) {
     }
   }
   const write = async (dest: string, fn: () => Promise<void>) => {
-    const dir = dirname(dest)
     try {
-      await disk.mkdir(dir)
-    } catch (err) {
-      throw new Error(`Не удалось создать папку ${dir}: ${(err as Error).message}`)
-    }
-    try {
+      await disk.mkdir(dirname(dest))
       await fn()
     } catch (err) {
-      throw fileError(err, 'записать', dest)
+      throw await fileError(err, 'записать', dest)
     }
   }
 
@@ -65,7 +60,7 @@ export function createBooks(disk: Disk) {
       try {
         await disk.remove(path)
       } catch (err) {
-        throw fileError(err, 'удалить', path)
+        throw await fileError(err, 'удалить', path)
       }
     },
   }

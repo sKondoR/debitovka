@@ -190,18 +190,12 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
 
   useEffect(() => appApi().on('log', (l) => setLines((prev) => [...prev, l].slice(-2000))), [])
 
-  /** Запрос этапа; состояние приходит событием state. true — этап прошёл без ошибки. */
-  const run = (kind: 'check' | 'apply' | 'build', fn: () => Promise<unknown>): Promise<boolean> => {
+  /** Запрос этапа; состояние приходит событием state. */
+  const run = (kind: 'check' | 'apply' | 'build', fn: () => Promise<void>) => {
     setBusy(kind)
     setError(null)
-    return fn()
-      .then(
-        () => true,
-        (err: unknown) => {
-          setError(errorText(err))
-          return false
-        },
-      )
+    void fn()
+      .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(null))
   }
 
@@ -245,9 +239,9 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           <button
             className="primary"
             disabled={locked}
-            onClick={async () => {
+            onClick={() => {
               if (reports.length && !confirm('Новая проверка удалит собранные отчёты ОБЩАЯ и ДЗ. После проверки их нужно собрать заново. Продолжить?')) return
-              void run('check', () => appApi().check())
+              run('check', () => appApi().check())
             }}
           >
             <Icon name={busy === 'check' ? 'loader' : 'play'} size={16} />
@@ -281,7 +275,7 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           <button
             className="primary"
             disabled={locked}
-            onClick={() => void run('build', () => appApi().build())}
+            onClick={() => run('build', () => appApi().build())}
           >
             <Icon name={busy === 'build' ? 'loader' : 'table'} size={16} />
             {busy === 'build' ? 'Собираю…' : 'Собрать отчёты'}
@@ -308,7 +302,7 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           key={view.run}
           view={view}
           busy={locked}
-          onApprove={(ids) => void run('apply', () => appApi().approve(ids))}
+          onApprove={(ids) => run('apply', () => appApi().approve(ids))}
         />
       )}
 

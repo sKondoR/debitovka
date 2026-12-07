@@ -1,12 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppApi, Bridge, Reply } from './api'
+import type { AppApi, Bridge } from './api'
 import { INVOKE } from './api'
 
-const invoke = (name: keyof AppApi) => async (...args: unknown[]) => {
-  const reply = (await ipcRenderer.invoke(name, ...args)) as Reply<unknown>
-  if (!reply.ok) throw new Error(reply.error)
-  return reply.value
-}
+/** Ошибка канала — текстом обработчика, без служебного префикса Electron. */
+const invoke = (name: keyof AppApi) => (...args: unknown[]) =>
+  ipcRenderer.invoke(name, ...args).catch((err: Error) => {
+    throw new Error(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+  })
 
 const on: Bridge['on'] = (event, cb) => {
   const listener = (_e: unknown, value: Parameters<typeof cb>[0]) => cb(value)

@@ -9,7 +9,7 @@ export interface LogLine {
   text: string
 }
 
-/** Что окно может попросить у процесса Electron. Имя метода — имя канала IPC. Этапы возвращают состояние сессии. */
+/** Что окно может попросить у процесса Electron. Имя метода — имя канала IPC. Состояние сессии приходит только событием state. */
 export interface AppApi {
   getSettings(): Promise<Settings>
   /** Правка из окна: изменённые поля верхнего уровня (application/settings.ts). */
@@ -17,10 +17,11 @@ export interface AppApi {
   /** Курсы с сервиса на дату отчёта; force: false — только если их ещё нет на эту дату. */
   refreshRates(force: boolean): Promise<void>
   pickPath(kind: 'file' | 'folder'): Promise<string | null>
+  /** Состояние сессии при открытии окна; дальше — событиями state. */
   sessionState(): Promise<SessionState>
-  check(): Promise<SessionState>
-  approve(ids: string[]): Promise<SessionState>
-  build(): Promise<SessionState>
+  check(): Promise<void>
+  approve(ids: string[]): Promise<void>
+  build(): Promise<void>
   compare(manual: ManualReports, mark: boolean): Promise<CompareView>
   openLetter(id: string): Promise<'outlook' | 'clipboard'>
   openPath(path: string): Promise<void>
@@ -35,9 +36,6 @@ export interface AppEvents {
 
 /** Мост в окне (window.app): запросы и подписка на события. Подписка возвращает отписку. */
 export type Bridge = AppApi & { on<K extends keyof AppEvents>(event: K, cb: (value: AppEvents[K]) => void): () => void }
-
-/** Ответ канала: ошибка идёт текстом, без служебного префикса Electron. */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 /** Каналы запросов. Record требует каждый метод AppApi ровно один раз: preload и main строятся по этому списку. */
 const CHANNELS: Record<keyof AppApi, true> = {

@@ -41,9 +41,9 @@ describe('книги Excel для сценариев', () => {
     await expect(books.remove(dest)).rejects.toThrow(`Не удалось удалить ${dest}: файл открыт в Excel.`)
     t.fail(dest, 'ENOSPC')
     await expect(books.writeReport(input)).rejects.toThrow(`Не удалось записать ${dest}: ENOSPC`)
-    // Нет прав на папку — не «файл открыт в Excel».
+    // Нет прав на папку (файла ещё нет) — не «файл открыт в Excel».
     const other = join(ROOT, 'ro', 'ДЗ.xlsx')
     t.fail(join(ROOT, 'ro'), 'EPERM')
-    await expect(books.writeReport({ dest: other } as ReportInput)).rejects.toThrow(`Не удалось создать папку ${join(ROOT, 'ro')}: EPERM`)
+    await expect(books.writeReport({ dest: other } as ReportInput)).rejects.toThrow(`Не удалось записать ${other}: EPERM`)
   })
 })

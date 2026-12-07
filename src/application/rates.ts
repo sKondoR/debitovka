@@ -8,26 +8,22 @@ import type { Log } from './io'
 export type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>
 
 /**
- * Курсы с сервиса на дату отчёта. url — адрес из конфига с подстановкой {дата}. Итог — в лог.
- * ЦБ РФ отвечает в windows-1251; ответ читается как latin1: нужны только коды валют и числа,
+ * Курсы по готовому адресу. ЦБ РФ отвечает в windows-1251; ответ читается как latin1: нужны только коды валют и числа,
  * они в ASCII и в любой из этих кодировок одинаковы.
  */
+async function download(address: string, fetchFn: Fetch): Promise<Rates> {
+  const res = await fetchFn(address, { signal: AbortSignal.timeout(15_000) }).catch((err: Error) => {
+    throw new Error(`Сервис курсов недоступен (${address}): ${err.message}`)
+  })
+  if (!res.ok) throw new Error(`Сервис курсов ответил ошибкой ${res.status} (${address}).`)
+  return parseRates(Buffer.from(await res.arrayBuffer()).toString('latin1'))
+}
+
+/** Курсы с сервиса на дату отчёта. url — адрес из конфига с подстановкой {дата}. Итог — в лог. */
 export async function loadRates(url: string, date: IsoDate, fetchFn: Fetch, log: Log): Promise<Rates> {
-  const fail = (text: string) => new Error(`Курсы на ${formatDate(date)} не загружены. ${text}`)
-  const address = ratesUrl(url, date)
-  let res: Response
-  try {
-    res = await fetchFn(address, { signal: AbortSignal.timeout(15_000) })
-  } catch (err) {
-    throw fail(`Сервис курсов недоступен (${address}): ${(err as Error).message}`)
-  }
-  if (!res.ok) throw fail(`Сервис курсов ответил ошибкой ${res.status} (${address}).`)
-  let rates: Rates
-  try {
-    rates = parseRates(Buffer.from(await res.arrayBuffer()).toString('latin1'))
-  } catch (err) {
-    throw fail((err as Error).message)
-  }
+  const rates = await download(ratesUrl(url, date), fetchFn).catch((err: Error) => {
+    throw new Error(`Курсы на ${formatDate(date)} не загружены. ${err.message}`)
+  })
   log('info', `Курсы на ${formatDate(date)} загружены: ${FOREIGN.map((c) => `${c} ${rates[c] === null ? 'нет' : formatNumber(rates[c])}`).join(', ')}.`)
   return rates
 }
