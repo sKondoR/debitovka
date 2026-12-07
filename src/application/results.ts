@@ -1,19 +1,21 @@
-import { join } from 'node:path'
-import { REPORTS, reportFileName, resultNames } from '../domain/results'
+import { dirname, join } from 'node:path'
+import { REPORTS, reportFileName, RESULT_NAMES } from '../domain/results'
 import type { Settings } from '../domain/types'
 
 /**
- * Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — исправленные копии, отчёты, сверка, лог.
- * reports — отчёты по каталогу REPORTS: путь файла и путь шаблона из настроек.
+ * Где лежат результаты, одни на все даты отчёта. В папке результатов (dir) — только отчёты по каталогу REPORTS.
+ * Исправленные копии, сверка и лог — уровнем выше (root), рядом с папками менеджеров и 1С.
+ * reports — отчёты на дату отчёта: путь файла и путь шаблона из настроек.
  */
 export function resultsFolder(s: Settings) {
-  const n = resultNames(s.reportDate)
-  const dir = join(s.paths.resultsDir, n.dir)
+  const dir = s.paths.resultsDir
+  const root = dirname(dir)
   return {
     dir,
-    copies: join(dir, n.copies),
-    compare: join(dir, n.compare),
-    log: join(dir, n.log),
+    root,
+    copies: join(root, RESULT_NAMES.copies),
+    compare: join(root, RESULT_NAMES.compare),
+    log: join(root, RESULT_NAMES.log),
     reports: REPORTS.map((r) => ({ ...r, path: join(dir, reportFileName(r, s.reportDate)), templatePath: s.paths[r.template] })),
   }
 }

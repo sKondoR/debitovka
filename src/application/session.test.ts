@@ -62,7 +62,7 @@ describe('сессия этапов на синтетических файлах
   const states: SessionState[] = []
   // Настоящий владелец настроек: память сопоставлений пишет его remember. Создаётся, когда настройки готовы.
   let owner: SessionSettings
-  const settings: SessionSettings = { get: () => owner.get(), remember: (pairs) => owner.remember(pairs) }
+  const settings: SessionSettings = { get: () => owner.get(), remember: (pairs) => owner.remember(pairs), setAppReports: (paths) => owner.setAppReports(paths) }
   const books = createBooks(disk)
   const session = createSession({ settings, books, log, onState: (st) => states.push(st) })
   /** Этап, затем состояние сессии: окно получает его событием, тест — запросом. */
@@ -98,14 +98,28 @@ describe('сессия этапов на синтетических файлах
   })
 
   it('этап A: экран одобрения, копия с правками, письмо, память сопоставлений', async () => {
+    // Копий ещё нет: окно не даёт собрать отчёты, пока шаг 1 не сделан.
+    expect((await session.state()).copies).toBe(false)
     const checked = await after(session.check())
+    expect(checked.copies).toBe(false)
     expect(checked.check?.managers).toHaveLength(1)
-    const m = checked.check!.managers[0]!
+    // Проверка ждёт одобрения: ни новую проверку, ни сборку не начать — и из окна, и мимо него.
+    expect([checked.canCheck, checked.canBuild]).toEqual([false, false])
+    await expect(session.build()).rejects.toThrow(/Сначала одобрите/)
+    await expect(session.check()).rejects.toThrow(/Сначала одобрите/)
+    // Отмена закрывает экран одобрения без изменений; новая проверка снова возможна.
+    await session.cancelCheck()
+    const cancelled = await session.state()
+    expect([cancelled.check, cancelled.canCheck]).toEqual([null, true])
+    expect(lines).toContainEqual(['info', 'Проверка отменена: исправленные копии не менялись.'])
+    const rechecked = await after(session.check())
+    const m = rechecked.check!.managers[0]!
     expect(m.proposals.map((p) => p.kind).sort()).toEqual(['firm', 'paid'])
     expect([m.missingCount, m.greyCount]).toEqual([1, 1])
 
     const approved = await after(session.approve(m.proposals.map((p) => p.id)))
     expect(approved.check).toBeNull()
+    expect([approved.copies, approved.canCheck, approved.canBuild]).toEqual([true, true, true])
     expect(approved.letters.map((l) => l.id)).toEqual(['A-m1'])
     expect(approved.letters[0]!.html).toContain('ИТЦБ-000009')
     expect(owner.get().mappings).toEqual([{ kind: 'firm', from: 'НИИ ТП', to: 'АО "НИИ Точных приборов"' }])

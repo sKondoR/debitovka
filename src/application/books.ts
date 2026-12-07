@@ -49,6 +49,7 @@ export function createBooks(disk: Disk) {
       if ((await disk.kind(path)) !== 'file') throw new Error(`Не найден ${what}: ${path}`)
     },
     exists: async (path: string) => (await disk.kind(path)) === 'file',
+    isDir: async (path: string) => (await disk.kind(path)) === 'dir',
     /** Книги Excel в папке. Какой файл чей, решает domain (matchFile). */
     folder: (dir: string): Promise<Folder> => read(dir, async (p) => ({ dir: p, names: workbooks(await disk.list(p)) })),
     readSheet: (path: string): Promise<GridRow[]> => read(path, disk.readSheet),

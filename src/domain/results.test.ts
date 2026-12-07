@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { DEBT, GENERAL } from './report'
-import { compareCopyName, REPORTS, reportFileName, resultNames } from './results'
+import { compareCopyName, REPORTS, reportFileName, RESULT_NAMES } from './results'
 
 describe('папка результатов', () => {
-  it('имена по дате отчёта', () => {
-    expect(resultNames('2026-12-05')).toEqual({ dir: '05.12.2026', copies: 'менеджеры', compare: 'сверка', log: 'лог.txt' })
+  it('имена в папке: без папок по датам', () => {
+    expect(RESULT_NAMES).toEqual({ copies: 'менеджеры исправленные', compare: 'сверка', log: 'лог.txt' })
     expect(compareCopyName('app', 'ДЗ 05.12.2026.xlsx')).toBe('приложение — ДЗ 05.12.2026.xlsx')
     expect(compareCopyName('manual', 'мой ДЗ.xlsx')).toBe('вручную — мой ДЗ.xlsx')
   })

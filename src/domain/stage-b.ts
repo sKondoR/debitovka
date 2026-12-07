@@ -27,6 +27,15 @@ export function findCopies(managers: Manager[], folder: Folder): { found: { mana
   return { found, diagnostics }
 }
 
+/**
+ * После одобрения: менеджеры, у которых новая копия не записана (файл не прочитан, менеджер пропущен), а старая осталась.
+ * Папка копий одна на все проверки, поэтому старая копия молча попала бы в отчёты — предупреждение.
+ */
+export const staleCopies = (found: { manager: Manager }[], written: Set<string>): Diagnostic[] =>
+  found
+    .filter((f) => !written.has(f.manager.id))
+    .map((f) => ({ level: 'warn', text: `${managerFullName(f.manager)}: новая копия не записана, осталась копия от прошлой проверки. Она попадёт в отчёты. Если она устарела, исправьте причину и проверьте файлы заново.` }))
+
 /** Курсы перед сборкой отчётов: пустой курс — предупреждение. */
 export const ratesLog = (rates: Rates): Diagnostic[] => missingRates(rates).map((c) => ({ level: 'warn', text: `Курс ${c} не задан: формулы с ним дадут 0.` }))
 

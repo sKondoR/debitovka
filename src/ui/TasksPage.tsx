@@ -7,9 +7,11 @@ import type { Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import type { LogLine } from '../electron/api'
 import { appApi, errorText, fileName } from './app-api'
+import { askConfirm, type ConfirmNote } from './Confirm'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
+import { useStoredFlag } from './stored-flag'
 
 const PROPOSAL_GROUPS: { kind: Proposal['kind']; title: string }[] = [
   { kind: 'column', title: 'Колонки' },
@@ -24,7 +26,7 @@ const NOTICE_GROUPS: { kinds: Notice['kind'][]; title: string }[] = [
   { kinds: ['remembered', 'emptyNumber'], title: 'Прочее' },
 ]
 
-function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: string[]) => void }) {
+function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: string[]) => void; onCancel: () => void }) {
   const all = props.view.managers.flatMap((m) => m.proposals.map((p) => p.id))
   const [checked, setChecked] = useState<Set<string>>(() => new Set(all))
   const toggle = (id: string, on: boolean) => {
@@ -42,6 +44,9 @@ function Approval(props: { view: CheckView; busy: boolean; onApprove: (ids: stri
           <Help topic="tasks.approval" />
         </div>
         <div className="row">
+          <button disabled={props.busy} title="Закрыть экран одобрения без изменений: копии и письма останутся прежними" onClick={props.onCancel}>
+            Отменить проверку
+          </button>
           <button onClick={() => setChecked(new Set(all))}>Отметить все</button>
           <button onClick={() => setChecked(new Set())}>Снять все</button>
           <button className="primary" disabled={props.busy} onClick={() => props.onApprove([...checked])}>
@@ -146,13 +151,15 @@ function LetterRow({ letter }: { letter: Letter }) {
 }
 
 function LogPanel(props: { lines: LogLine[]; onClear: () => void }) {
+  const [collapsed, toggleCollapsed] = useStoredFlag('log-collapsed')
   const bottom = useRef<HTMLDivElement>(null)
   // Тело в скобках: эффект не должен ничего возвращать.
+  // Свёрнутый лог не прокручиваем; при разворачивании эффект сработает и покажет последние строки.
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' })
-  }, [props.lines])
+    if (!collapsed) bottom.current?.scrollIntoView({ block: 'end' })
+  }, [props.lines, collapsed])
   return (
-    <section className="log in-page">
+    <section className={`log in-page ${collapsed ? 'collapsed' : ''}`}>
       <div className="log-head">
         <span className="log-title">
           <span className="log-title-icon">
@@ -165,8 +172,17 @@ function LogPanel(props: { lines: LogLine[]; onClear: () => void }) {
         <button className="log-toggle" title="Очистить экран лога (файл лога не меняется)" aria-label="Очистить лог" onClick={props.onClear}>
           <Icon name="x" />
         </button>
+        <button
+          className="log-toggle"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Развернуть лог' : 'Свернуть лог'}
+          title={collapsed ? 'Развернуть лог' : 'Свернуть лог'}
+          onClick={toggleCollapsed}
+        >
+          <Icon name={collapsed ? 'chevronUp' : 'chevronDown'} />
+        </button>
       </div>
-      <div className="log-body">
+      <div className="log-body" hidden={collapsed}>
         {props.lines.length === 0 && <div className="muted">Событий пока нет.</div>}
         {props.lines.map((l, i) => (
           <div key={i} className={`log-line lvl-${l.level}`}>
@@ -187,6 +203,7 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
   const { check: view, letters, reports } = props.session
   // Идёт этап или сверка (в том числе с другой вкладки): новый не начать.
   const locked = busy !== null || props.session.running
+  const { canCheck, canBuild } = props.session
 
   useEffect(() => appApi().on('log', (l) => setLines((prev) => [...prev, l].slice(-2000))), [])
 
@@ -238,9 +255,14 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           </ul>
           <button
             className="primary"
-            disabled={locked}
-            onClick={() => {
-              if (reports.length && !confirm('Новая проверка удалит собранные отчёты ОБЩАЯ и ДЗ. После проверки их нужно собрать заново. Продолжить?')) return
+            disabled={locked || !canCheck}
+            title={canCheck ? '' : 'Сначала одобрите выбранное на экране одобрения'}
+            onClick={async () => {
+              // Повторная проверка: после одобрения копии перепишутся из исходных файлов, отчёты удаляются сразу.
+              const losses: ConfirmNote[] = []
+              if (props.session.copies) losses.push({ danger: true, text: 'После одобрения приложение перепишет исправленные копии файлов менеджеров. Правки, которые вы внесли в копии вручную по ответам менеджеров, пропадут.' })
+              if (reports.length) losses.push({ danger: true, text: 'Собранные отчёты будут удалены. После проверки их нужно собрать заново.', files: reports.map((r) => fileName(r)) })
+              if (losses.length && !(await askConfirm({ title: 'Проверить файлы менеджеров заново?', notes: losses, ok: 'Проверить заново' }))) return
               run('check', () => appApi().check())
             }}
           >
@@ -253,7 +275,7 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           <div className="card-head">
             <div className="row">
               <span className="stage-n">2</span>
-              <h2>Отчёты ОБЩАЯ и ДЗ</h2>
+              <h2>Отчёты ОБЩАЯ ДЗ и ДЗ</h2>
               <Help topic="tasks.build" />
             </div>
           </div>
@@ -274,8 +296,17 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           )}
           <button
             className="primary"
-            disabled={locked}
-            onClick={() => run('build', () => appApi().build())}
+            disabled={locked || !canBuild}
+            title={canBuild ? '' : 'Сначала выполните шаг 1: проверьте файлы менеджеров и одобрите исправления'}
+            onClick={async () => {
+              // Отчёты строятся только из копий: сначала ответы менеджеров на письма проверки должны быть в копиях.
+              const notes: ConfirmNote[] = [
+                { text: 'Вы получили от менеджеров все ответы на вопросы по их файлам и внесли их в исправленные копии в папке «менеджеры исправленные»? Приложение берёт данные для отчётов только из этих копий. Ответ, которого нет в копии, в отчёт не попадёт.' },
+              ]
+              if (reports.length) notes.push({ danger: true, text: 'Сборка заменит отчёты в папке результатов:', files: reports.map((r) => fileName(r)) })
+              if (!(await askConfirm({ title: 'Собрать отчёты?', notes, ok: 'Собрать отчёты' }))) return
+              run('build', () => appApi().build())
+            }}
           >
             <Icon name={busy === 'build' ? 'loader' : 'table'} size={16} />
             {busy === 'build' ? 'Собираю…' : 'Собрать отчёты'}
@@ -303,6 +334,7 @@ export function TasksPage(props: { settings: Settings; session: SessionState; hi
           view={view}
           busy={locked}
           onApprove={(ids) => run('apply', () => appApi().approve(ids))}
+          onCancel={() => void appApi().cancelCheck().catch((err: unknown) => setError(errorText(err)))}
         />
       )}
 

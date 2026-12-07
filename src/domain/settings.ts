@@ -25,6 +25,7 @@ export function defaultSettings(): Settings {
     },
     mappings: [],
     letters: DEFAULT_LETTERS,
+    appReports: [],
   }
 }
 

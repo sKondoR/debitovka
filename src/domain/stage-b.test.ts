@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MANAGER_COLUMNS, matchHeaders } from './columns'
-import { copyFromTable, findCopies, planStageB, ratesLog } from './stage-b'
+import { copyFromTable, findCopies, planStageB, ratesLog, staleCopies } from './stage-b'
 import { manager, MANAGER_HEADERS, mrow } from './test-fixtures'
 
 describe('этап B: копии', () => {
@@ -11,6 +11,12 @@ describe('этап B: копии', () => {
     expect(r.found).toEqual([{ manager: petrov, file: 'Петров ДЗ.xlsx' }])
     expect(r.diagnostics).toEqual([{ level: 'warn', text: expect.stringContaining('Иванов Иван, исправленная копия: нет файла') as string }])
     expect(r.diagnostics[0]!.text).toMatch(/Менеджер не попадёт в отчёты\.$/)
+  })
+
+  it('копия от прошлой проверки: новая не записана — предупреждение, записанная — молча', () => {
+    const found = [{ manager }, { manager: petrov }]
+    expect(staleCopies(found, new Set([manager.id]))).toEqual([{ level: 'warn', text: expect.stringMatching(/^Петров Пётр: новая копия не записана, осталась копия от прошлой проверки\. Она попадёт в отчёты\./) as string }])
+    expect(staleCopies(found, new Set([manager.id, petrov.id]))).toEqual([])
   })
 
   it('несколько копий на фамилию — ошибка', () => {

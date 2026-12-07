@@ -6,6 +6,7 @@ import type { Currency, Settings } from '../domain/types'
 import { CURRENCIES, FOREIGN } from '../domain/types'
 import { formatDate, formatNumber, num } from '../domain/values'
 import { appApi } from './app-api'
+import { askConfirm } from './Confirm'
 import { Help } from './Help'
 import type { HelpTopic } from './help-texts'
 import { Icon, type IconName } from './Icon'
@@ -25,17 +26,24 @@ type Props = { settings: Settings; onChange: (s: Settings) => void }
 /** Загрузка курсов с сервиса: идёт ли запрос и чем кончилась последняя попытка. */
 export type RatesLoad = { busy: boolean; error: string | null }
 
+/** Откуда курсы, для подписи вкладки. Источник называем, только если курсы на дату отчёта загружены и не правлены вручную. */
+function ratesSource(s: Settings) {
+  if (!loadedRates(s)) return ''
+  const changed = changedRates(s).length
+  if (changed) return `, вручную ${changed}`
+  return s.ratesApi.url.trim() === CBR_URL ? ' по ЦБ РФ' : ' с сервиса'
+}
+
 export function ConfigPage(props: Props & { ratesLoad: RatesLoad; onLoadRates: () => void }) {
   const [tab, setTab] = useState<Tab>('paths')
   const current = TABS.find((t) => t.key === tab)!
   const s = props.settings
   const pathsFilled = Object.values(s.paths).filter(Boolean).length
   const ratesFilled = Object.values(s.rates).filter((v) => v !== null).length
-  const ratesChanged = changedRates(s).length
 
   const state: Record<Tab, string> = {
     paths: `${pathsFilled} из 5`,
-    rates: `курсов ${ratesFilled} из 3${ratesChanged ? `, вручную ${ratesChanged}` : ''}`,
+    rates: `курсов ${ratesFilled} из 3${ratesSource(s)}`,
     rules: s.rules.rememberMappings ? 'память вкл.' : 'память выкл.',
     letters: 'шаблонов 7',
   }
@@ -352,8 +360,13 @@ function Letters({ settings, onChange }: Props) {
         </div>
       ))}
       <button
-        onClick={() => {
-          if (confirm('Вернуть все шаблоны писем к исходному тексту?')) set(DEFAULT_LETTERS)
+        onClick={async () => {
+          const ok = await askConfirm({
+            title: 'Вернуть шаблоны писем?',
+            notes: [{ danger: true, text: 'Все шаблоны писем вернутся к исходному тексту. Ваши правки в шаблонах пропадут.' }],
+            ok: 'Вернуть исходные',
+          })
+          if (ok) set(DEFAULT_LETTERS)
         }}
       >
         <Icon name="refresh" size={16} />

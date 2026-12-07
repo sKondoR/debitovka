@@ -37,14 +37,14 @@ async function main() {
     if (!win.isDestroyed()) win.webContents.send(event, value)
   }
 
-  // Лог: на экран и в <результаты>/<дата>/лог.txt, если папка результатов задана.
+  // Лог: на экран и в лог.txt рядом с папкой результатов, если она задана.
   const log = (level: LogLine['level'], text: string) => {
     send('log', { ts: new Date().toISOString(), level, text })
     const s = settings.get()
     if (!s.paths.resultsDir) return
     const folder = resultsFolder(s)
     const stamp = new Date().toLocaleString('ru-RU')
-    void mkdir(folder.dir, { recursive: true })
+    void mkdir(folder.root, { recursive: true })
       .then(() => appendFile(folder.log, `${stamp} [${level}] ${text}\r\n`, 'utf8'))
       .catch(() => {})
   }
@@ -80,6 +80,7 @@ async function main() {
     sessionState: session.state,
     check: session.check,
     approve: session.approve,
+    cancelCheck: session.cancelCheck,
     build: session.build,
     compare: session.compare,
     async openLetter(id) {

@@ -1,6 +1,7 @@
 import { duplicateSurnames } from '../domain/files'
 import type { Manager, Settings } from '../domain/types'
 import { managerFullName } from '../domain/types'
+import { askConfirm } from './Confirm'
 import { Help } from './Help'
 import { Icon } from './Icon'
 import { InSlot } from './slots'
@@ -78,8 +79,13 @@ export function ManagersPage(props: { settings: Settings; onChange: (s: Settings
                         className="icon-btn danger"
                         aria-label={`Удалить ${m.lastName || 'менеджера'}`}
                         title="Удалить"
-                        onClick={() => {
-                          if (confirm(`Удалить менеджера «${managerFullName(m) || 'без имени'}»?`)) set(list.filter((x) => x.id !== m.id))
+                        onClick={async () => {
+                          const ok = await askConfirm({
+                            title: 'Удалить менеджера?',
+                            notes: [{ danger: true, text: `Менеджер «${managerFullName(m) || 'без имени'}» будет удалён из списка. Его файлы на диске не меняются.` }],
+                            ok: 'Удалить',
+                          })
+                          if (ok) set(list.filter((x) => x.id !== m.id))
                         }}
                       >
                         <Icon name="trash" size={16} />

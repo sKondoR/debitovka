@@ -18,8 +18,8 @@ export type ReportKey = Report['key']
 /** Имя файла отчёта на дату отчёта: «ОБЩАЯ ДЗ 05.12.2026.xlsx». */
 export const reportFileName = (r: Report, reportDate: IsoDate) => r.file(formatDate(reportDate))
 
-/** Имена в папке результатов одной даты отчёта: папка <ДД.ММ.ГГГГ>, копии, сверка, лог. Отчёты — в REPORTS. */
-export const resultNames = (reportDate: IsoDate) => ({ dir: formatDate(reportDate), copies: 'менеджеры', compare: 'сверка', log: 'лог.txt' })
+/** Имена рядом с папкой результатов (уровнем выше): копии, сверка, лог. В самой папке — только отчёты REPORTS. Папок по датам нет. */
+export const RESULT_NAMES = { copies: 'менеджеры исправленные', compare: 'сверка', log: 'лог.txt' }
 
 /** Покрашенная копия в папке сверки: «приложение — ОБЩАЯ ДЗ 05.12.2026.xlsx», «вручную — <имя ручного файла>». */
 export const compareCopyName = (side: 'app' | 'manual', fileName: string) => `${side === 'app' ? 'приложение' : 'вручную'} — ${fileName}`

@@ -21,6 +21,8 @@ export interface AppApi {
   sessionState(): Promise<SessionState>
   check(): Promise<void>
   approve(ids: string[]): Promise<void>
+  /** Отменить проверку, которая ждёт одобрения: копии и письма не меняются. */
+  cancelCheck(): Promise<void>
   build(): Promise<void>
   compare(manual: ManualReports, mark: boolean): Promise<CompareView>
   openLetter(id: string): Promise<'outlook' | 'clipboard'>
@@ -46,6 +48,7 @@ const CHANNELS: Record<keyof AppApi, true> = {
   sessionState: true,
   check: true,
   approve: true,
+  cancelCheck: true,
   build: true,
   compare: true,
   openLetter: true,

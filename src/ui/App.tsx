@@ -6,9 +6,11 @@ import { formatDate } from '../domain/values'
 import { appApi } from './app-api'
 import { ComparePage } from './ComparePage'
 import { ConfigPage, type RatesLoad } from './ConfigPage'
+import { ConfirmHost } from './Confirm'
 import { Icon, type IconName } from './Icon'
 import { ManagersPage } from './ManagersPage'
 import { Slots } from './slots'
+import { useStoredFlag } from './stored-flag'
 import { TasksPage } from './TasksPage'
 
 type Page = 'managers' | 'config' | 'tasks' | 'compare'
@@ -22,11 +24,12 @@ const PAGES: { key: Page; label: string; icon: IconName }[] = [
 
 export function App() {
   const [page, setPage] = useState<Page>('tasks')
+  const [sideCollapsed, toggleSide] = useStoredFlag('side-collapsed')
   // Настройки и состояние этапов ведёт процесс Electron (application/settings.ts, application/session.ts): окно их показывает.
   const [settings, setSettings] = useState<Settings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [ratesLoad, setRatesLoad] = useState<RatesLoad>({ busy: false, error: null })
-  const [session, setSession] = useState<SessionState>({ check: null, letters: [], reports: [], running: false })
+  const [session, setSession] = useState<SessionState>({ check: null, letters: [], reports: [], copies: false, running: false, canCheck: false, canBuild: false })
   // Шапка и колонка вкладок — в раме вне прокрутки; страница выводит туда своё содержимое (slots.tsx).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
@@ -69,7 +72,7 @@ export function App() {
   }
 
   return (
-    <div className="layout">
+    <div className={`layout ${sideCollapsed ? 'side-collapsed' : ''}`}>
       <div className="brand">
         <span className="brand-mark">
           <Icon name="table" size={20} />
@@ -77,21 +80,29 @@ export function App() {
         <span className="brand-name">Дебиторка</span>
       </div>
       <header className="frame-head" ref={setHeadSlot} />
+      {settings && (
+        <div className="head-date">
+          <span>Дата отчёта</span>
+          <b>{formatDate(settings.reportDate)}</b>
+        </div>
+      )}
       <aside className="sidebar">
         <div className="nav-title">Разделы</div>
         {PAGES.map((p) => (
-          <button key={p.key} className={`nav-item ${page === p.key ? 'active' : ''}`} onClick={() => setPage(p.key)}>
+          <button key={p.key} className={`nav-item ${page === p.key ? 'active' : ''}`} title={sideCollapsed ? p.label : undefined} onClick={() => setPage(p.key)}>
             <Icon name={p.icon} />
-            {p.label}
+            <span className="nav-label">{p.label}</span>
           </button>
         ))}
-        <div className="nav-spacer" />
-        {settings && (
-          <div className="side-card">
-            <span className="muted">Дата отчёта</span>
-            <span className="side-card-value">{formatDate(settings.reportDate)}</span>
-          </div>
-        )}
+        <button
+          className="nav-item side-toggle"
+          aria-expanded={!sideCollapsed}
+          title={sideCollapsed ? 'Развернуть меню' : 'Свернуть меню'}
+          onClick={toggleSide}
+        >
+          <Icon name={sideCollapsed ? 'panelOpen' : 'panelClose'} />
+          <span className="nav-label">Свернуть меню</span>
+        </button>
       </aside>
       <nav className="frame-tabs" ref={setTabsSlot} aria-label="Разделы страницы" />
 
@@ -109,6 +120,7 @@ export function App() {
           </main>
         </Slots>
       </div>
+      <ConfirmHost />
     </div>
   )
 }
