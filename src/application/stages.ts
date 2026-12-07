@@ -1,11 +1,8 @@
-import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ManagerCheck } from '../domain/check'
 import { checkManager, planEdit } from '../domain/check'
-import { resultNames } from '../domain/files'
 import type { Letter } from '../domain/letters'
 import { hasSections, renderLetter } from '../domain/letters'
-import { DEBT, GENERAL } from '../domain/report'
 import type { ManagerTable } from '../domain/rows'
 import { managerTable, oneCTable } from '../domain/rows'
 import { mappingMemory } from '../domain/settings'
@@ -15,24 +12,10 @@ import { copyFromTable, findCopies, planStageB, ratesLog } from '../domain/stage
 import type { Manager, Mapping, Settings } from '../domain/types'
 import { managerFullName } from '../domain/types'
 import { formatDate } from '../domain/values'
-import { readFolder } from '../infra/files'
-import { readSheet, writeManagerCopy, writeReport } from '../infra/xlsx'
+import type { Books } from './books'
 import type { Log } from './io'
-import { fileError, isDir, isFile, logAll } from './io'
-
-/** Папка результатов одной даты отчёта: <результаты>/<ДД.ММ.ГГГГ> — копии, отчёты ОБЩАЯ и ДЗ, сверка, лог. */
-export function resultsFolder(s: Settings) {
-  const n = resultNames(s.reportDate)
-  const dir = join(s.paths.resultsDir, n.dir)
-  return { dir, copies: join(dir, n.copies), general: join(dir, n.general), debt: join(dir, n.debt), compare: join(dir, n.compare), log: join(dir, n.log) }
-}
-
-async function requireDirs(pairs: [string, string][]) {
-  for (const [path, what] of pairs) {
-    if (!path) throw new Error(`Не указана ${what} (вкладка «Конфиг»).`)
-    if (!(await isDir(path))) throw new Error(`${what} не найдена: ${path}`)
-  }
-}
+import { logAll } from './io'
+import { resultsFolder } from './results'
 
 /** Проверка одного менеджера, готовая к одобрению. */
 export interface Prepared {
@@ -43,16 +26,14 @@ export interface Prepared {
 }
 
 /** Этап A, шаг 1: читает файлы менеджеров и 1С и находит, что исправить (задачи 1–3). Ничего не пишет. */
-export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
-  await requireDirs([
-    [s.paths.managersDir, 'папка файлов менеджеров'],
-    [s.paths.oneCDir, 'папка выгрузок 1С'],
-  ])
+export async function runCheck(books: Books, s: Settings, log: Log): Promise<Prepared[]> {
+  await books.requireDir(s.paths.managersDir, 'папка файлов менеджеров')
+  await books.requireDir(s.paths.oneCDir, 'папка выгрузок 1С')
   if (s.managers.length === 0) throw new Error('Нет ни одного менеджера (вкладка «Менеджеры»).')
   const memory = mappingMemory(s)
   log('info', `Проверка файлов менеджеров на ${formatDate(s.reportDate)}.`)
 
-  const { pairs, diagnostics } = pairFiles(s.managers, { managers: await readFolder(s.paths.managersDir), oneC: await readFolder(s.paths.oneCDir) })
+  const { pairs, diagnostics } = pairFiles(s.managers, { managers: await books.folder(s.paths.managersDir), oneC: await books.folder(s.paths.oneCDir) })
   logAll(log, diagnostics)
 
   const out: Prepared[] = []
@@ -60,14 +41,14 @@ export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
     const { manager } = files
     const managerPath = join(s.paths.managersDir, files.managerFile)
     try {
-      const mt = managerTable(await readSheet(managerPath), memory)
-      const ct = oneCTable(await readSheet(join(s.paths.oneCDir, files.oneCFile)), memory, s.rules.greyFont)
+      const mt = managerTable(await books.readSheet(managerPath), memory)
+      const ct = oneCTable(await books.readSheet(join(s.paths.oneCDir, files.oneCFile)), memory, s.rules.greyFont)
       const check = checkManager({ manager, managerTable: mt, oneCTable: ct, kopeckThreshold: s.rules.kopeckThreshold, memory })
       const review = reviewCheck(check, files)
       logAll(log, review.diagnostics)
       if (review.ok) out.push({ manager, managerFile: { path: managerPath, name: files.managerFile }, table: mt, check })
     } catch (err) {
-      log('error', `${managerFullName(manager)}: не удалось прочитать файлы: ${(err as Error).message}`)
+      log('error', `${managerFullName(manager)}: ${(err as Error).message}`)
     }
   }
   log('done', `Проверка готова: менеджеров ${out.length} из ${s.managers.length}. Отметьте решения и нажмите «Одобрить выбранное».`)
@@ -75,10 +56,9 @@ export async function runCheck(s: Settings, log: Log): Promise<Prepared[]> {
 }
 
 /** Этап A, шаг 2: исправленные копии и письма по решениям клиента. */
-export async function applyCheck(prepared: Prepared[], approved: Set<string>, s: Settings, log: Log): Promise<{ letters: Letter[]; remember: Mapping[] }> {
-  await requireDirs([[s.paths.resultsDir, 'папка результатов']])
+export async function applyCheck(books: Books, prepared: Prepared[], approved: Set<string>, s: Settings, log: Log): Promise<{ letters: Letter[]; remember: Mapping[] }> {
+  await books.requireDir(s.paths.resultsDir, 'папка результатов')
   const dir = resultsFolder(s).copies
-  await mkdir(dir, { recursive: true })
   const letters: Letter[] = []
   const remember: Mapping[] = []
 
@@ -90,9 +70,9 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
       continue
     }
     try {
-      await writeManagerCopy(p.managerFile.path, join(dir, p.managerFile.name), p.table.headerRow, edit)
+      await books.writeCopy(p.managerFile.path, join(dir, p.managerFile.name), p.table.headerRow, edit)
     } catch (err) {
-      log('error', `${name}: не удалось записать копию: ${(err as Error).message}`)
+      log('error', `${name}: ${(err as Error).message}`)
       continue
     }
     for (const line of edit.log) log('info', line)
@@ -106,63 +86,55 @@ export async function applyCheck(prepared: Prepared[], approved: Set<string>, s:
   return { letters, remember }
 }
 
+/** Отчёты за дату отчёта, которые лежат в папке результатов. */
+export async function builtReports(books: Books, s: Settings): Promise<string[]> {
+  if (!s.paths.resultsDir) return []
+  const paths = resultsFolder(s).reports.map((r) => r.path)
+  const found = await Promise.all(paths.map((p) => books.exists(p)))
+  return paths.filter((_, i) => found[i])
+}
+
 /**
  * Сброс этапа B перед новой проверкой: отчёты строятся из копий, а копии сейчас перепишутся.
  * Открытый в Excel отчёт удалить нельзя — тогда проверка не начинается.
  */
-export async function resetReports(s: Settings, log: Log) {
-  if (!s.paths.resultsDir) return
-  const folder = resultsFolder(s)
-  for (const p of [folder.general, folder.debt]) {
-    if (!(await isFile(p))) continue
-    try {
-      await rm(p)
-      log('info', `Этап 2 сброшен: удалён ${p}. После проверки соберите отчёты заново.`)
-    } catch (err) {
-      throw fileError(err, 'удалить', p)
-    }
+export async function resetReports(books: Books, s: Settings, log: Log) {
+  for (const p of await builtReports(books, s)) {
+    await books.remove(p)
+    log('info', `Этап 2 сброшен: удалён ${p}. После проверки соберите отчёты заново.`)
   }
 }
 
-/** Этап B: читает исправленные копии, пишет ОБЩАЯ и ДЗ по плану planStageB, готовит письма о дате оплаты. */
-export async function buildReports(s: Settings, log: Log): Promise<{ letters: Letter[]; files: string[] }> {
+/** Этап B: читает исправленные копии, пишет отчёты по каталогу REPORTS и плану planStageB, готовит письма о дате оплаты. */
+export async function buildReports(books: Books, s: Settings, log: Log): Promise<Letter[]> {
   const folder = resultsFolder(s)
-  await requireDirs([
-    [s.paths.resultsDir, 'папка результатов'],
-    [folder.copies, 'папка исправленных копий (сначала выполните «Проверить файлы менеджеров»)'],
-  ])
-  for (const [p, what] of [
-    [s.paths.templateGeneral, 'шаблон ОБЩАЯ'],
-    [s.paths.templateDebt, 'шаблон ДЗ'],
-  ] as const) {
-    if (!p) throw new Error(`Не указан ${what} (вкладка «Конфиг»).`)
-    if (!(await isFile(p))) throw new Error(`Не найден ${what}: ${p}`)
-  }
+  await books.requireDir(s.paths.resultsDir, 'папка результатов')
+  await books.requireDir(folder.copies, 'папка исправленных копий (сначала выполните «Проверить файлы менеджеров»)')
+  for (const r of folder.reports) await books.requireFile(r.templatePath, `шаблон ${r.title}`)
   logAll(log, ratesLog(s.rates))
   log('info', `Сборка отчётов на ${formatDate(s.reportDate)} из ${folder.copies}.`)
 
-  const { found, diagnostics } = findCopies(s.managers, await readFolder(folder.copies))
+  const { found, diagnostics } = findCopies(s.managers, await books.folder(folder.copies))
   logAll(log, diagnostics)
   const copies: ManagerCopy[] = []
   for (const { manager, file } of found) {
     try {
-      const res = copyFromTable(manager, managerTable(await readSheet(join(folder.copies, file)), []))
+      const res = copyFromTable(manager, managerTable(await books.readSheet(join(folder.copies, file)), []))
       logAll(log, res.diagnostics)
       if (res.copy) copies.push(res.copy)
     } catch (err) {
-      log('error', `${managerFullName(manager)}: не удалось прочитать копию: ${(err as Error).message}`)
+      log('error', `${managerFullName(manager)}: ${(err as Error).message}`)
     }
   }
 
   const plan = planStageB(copies, s.reportDate)
   logAll(log, plan.diagnostics)
-  const common = { rates: s.rates, reportDate: s.reportDate, fills: s.rules.currencyFill }
-  await writeReport({ ...common, template: s.paths.templateGeneral, dest: folder.general, layout: GENERAL, ...plan.general })
-  log('done', `Сохранён ${folder.general}.`)
-  await writeReport({ ...common, template: s.paths.templateDebt, dest: folder.debt, layout: DEBT, sheet: plan.debt.sheet, customers: plan.debt.customers })
-  log('done', `Сохранён ${folder.debt}. Заказов в ДЗ: ${plan.debt.sheet.filter((r) => r.kind === 'data').length}.`)
+  for (const r of folder.reports) {
+    await books.writeReport({ rates: s.rates, reportDate: s.reportDate, fills: s.rules.currencyFill, template: r.templatePath, dest: r.path, layout: r.layout, ...plan[r.key] })
+    log('done', `Сохранён ${r.path}.`)
+  }
 
   const letters = plan.letters.map((l) => renderLetter(s.letters, { stage: 'B', manager: l.manager, reportDate: s.reportDate, sections: l.sections }))
-  log('done', `Этап B завершён. Писем менеджерам: ${letters.length}.`)
-  return { letters, files: [folder.general, folder.debt] }
+  log('done', `Этап B завершён. Заказов в ДЗ: ${plan.debt.sheet.filter((r) => r.kind === 'data').length}. Писем менеджерам: ${letters.length}.`)
+  return letters
 }

@@ -1,24 +1,25 @@
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, shell } from 'electron'
+import { createBooks } from '../application/books'
+import { resultsFolder } from '../application/results'
 import { createSession } from '../application/session'
-import { resultsFolder } from '../application/stages'
-import { loadRates } from '../application/rates'
-import { startDay, todayIso } from '../domain/settings'
-import type { IsoDate, Settings } from '../domain/types'
+import { createSettings } from '../application/settings'
+import { todayIso } from '../domain/settings'
+import { disk } from '../infra/disk'
 import { openOutlookDraft } from '../infra/outlook'
 import { settingsStore } from '../infra/settings-store'
-import type { LogLine } from './api'
+import type { AppApi, AppEvents, LogLine } from './api'
+import { INVOKE } from './api'
 
 // Русская локаль Chromium: поле даты показывает «05.12.2026», а не «12/05/2026».
 app.commandLine.appendSwitch('lang', 'ru')
 
+/** Обработчик канала: те же аргументы и итог, что у метода AppApi, итог можно отдать и без Promise. */
+type Handlers = { [K in keyof AppApi]: (...args: Parameters<AppApi[K]>) => ReturnType<AppApi[K]> | Awaited<ReturnType<AppApi[K]>> }
+
 async function main() {
   await app.whenReady()
-  const store = settingsStore(join(app.getPath('userData'), 'settings.json'))
-  const saved = await store.load()
-  let settings = startDay(saved, todayIso())
-  if (settings !== saved) await store.save(settings)
 
   const win = new BrowserWindow({
     width: 1400,
@@ -32,82 +33,90 @@ async function main() {
     void shell.openExternal(url)
     return { action: 'deny' }
   })
+  const send = <K extends keyof AppEvents>(event: K, value: AppEvents[K]) => {
+    if (!win.isDestroyed()) win.webContents.send(event, value)
+  }
 
   // Лог: на экран и в <результаты>/<дата>/лог.txt, если папка результатов задана.
   const log = (level: LogLine['level'], text: string) => {
-    const line: LogLine = { ts: new Date().toISOString(), level, text }
-    win.webContents.send('log', line)
-    if (!settings.paths.resultsDir) return
-    const folder = resultsFolder(settings)
+    send('log', { ts: new Date().toISOString(), level, text })
+    const s = settings.get()
+    if (!s.paths.resultsDir) return
+    const folder = resultsFolder(s)
     const stamp = new Date().toLocaleString('ru-RU')
     void mkdir(folder.dir, { recursive: true })
       .then(() => appendFile(folder.log, `${stamp} [${level}] ${text}\r\n`, 'utf8'))
       .catch(() => {})
   }
-  /** Ошибку сценария — в лог и дальше в окно: окно покажет её у кнопки. */
-  const guarded =
-    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-    async (_e: unknown, ...args: A) => {
+
+  const settingsPath = join(app.getPath('userData'), 'settings.json')
+  const settings = await createSettings({
+    store: settingsStore(settingsPath),
+    today: todayIso(),
+    // net.fetch идёт через сеть Chromium: берёт системный прокси, как браузер.
+    fetch: (url, init) => net.fetch(url, init),
+    log,
+    emit: (e) => send('settings', e),
+  }).catch((err: unknown) => {
+    // Без настроек окну нечего показать: текст ошибки — в окне сообщения, затем выход.
+    dialog.showErrorBox('Дебиторка', `Не удалось прочитать или записать настройки ${settingsPath}: ${(err as Error).message}`)
+    app.exit(1)
+    throw err
+  })
+  const session = createSession({ settings, books: createBooks(disk), log, onState: (s) => send('state', s) })
+
+  const handlers: Handlers = {
+    getSettings: () => settings.get(),
+    changeSettings(patch) {
+      settings.change(patch)
+      // Другая дата отчёта или папка результатов — другие отчёты на диске.
+      if (patch.reportDate !== undefined || patch.paths !== undefined) session.refresh()
+    },
+    refreshRates: (force) => settings.refreshRates(force),
+    async pickPath(kind) {
+      const res = await dialog.showOpenDialog(win, kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
+      return res.canceled ? null : (res.filePaths[0] ?? null)
+    },
+    sessionState: session.state,
+    check: session.check,
+    approve: session.approve,
+    build: session.build,
+    compare: session.compare,
+    async openLetter(id) {
+      const l = session.letter(id)
+      if (!l) throw new Error('Письмо не найдено: повторите этап.')
+      try {
+        await openOutlookDraft({ to: l.email, subject: l.subject, html: l.html })
+        log('info', `${l.managerName}: черновик письма открыт в Outlook.`)
+        return 'outlook'
+      } catch (err) {
+        // Запасной путь: письмо в буфер обмена, пустое письмо с адресом и темой.
+        await clipboard.write([new ClipboardItem({ 'text/html': l.html, 'text/plain': l.text })])
+        await shell.openExternal(`mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent(l.subject)}`)
+        log('warn', `${l.managerName}: Outlook через COM недоступен (${(err as Error).message.split('\n')[0]}). Письмо скопировано в буфер обмена — вставьте его в тело письма (Ctrl+V).`)
+        return 'clipboard'
+      }
+    },
+    async openPath(path) {
+      await shell.openPath(path)
+    },
+  }
+  // Ошибка запроса — в лог и дальше в окно: окно покажет её у кнопки (preload убирает префикс Electron).
+  for (const name of INVOKE) {
+    const fn = handlers[name] as (...args: unknown[]) => unknown
+    ipcMain.handle(name, async (_e, ...args: unknown[]) => {
       try {
         return await fn(...args)
       } catch (err) {
         log('error', (err as Error).message)
         throw err
       }
-    }
-
-  // Сначала на диск: если запись не удалась, процесс не считает настройки сохранёнными.
-  const saveSettings = async (s: Settings) => {
-    await store.save(s)
-    settings = s
+    })
   }
-  const session = createSession({ get: () => settings, save: saveSettings }, log)
-
-  ipcMain.handle('getSettings', () => settings)
-  ipcMain.handle(
-    'saveSettings',
-    guarded(async (s: Settings) => {
-      await saveSettings(s)
-      return settings
-    }),
-  )
-  ipcMain.handle('pickPath', async (_e, kind: 'file' | 'folder') => {
-    const res = await dialog.showOpenDialog(win, kind === 'folder' ? { properties: ['openDirectory'] } : { properties: ['openFile'], filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
-    return res.canceled ? null : (res.filePaths[0] ?? null)
-  })
-  ipcMain.handle(
-    'loadRates',
-    // net.fetch идёт через сеть Chromium: берёт системный прокси, как браузер.
-    guarded((url: string, date: IsoDate) => loadRates(url, date, (u, init) => net.fetch(u, init), log)),
-  )
-  ipcMain.handle('runCheck', guarded(session.check))
-  ipcMain.handle('applyCheck', guarded(session.approve))
-  ipcMain.handle('buildReports', guarded(session.build))
-  ipcMain.handle('compareReports', guarded(session.compare))
-  ipcMain.handle(
-    'openLetter',
-    guarded(async (id: string) => {
-      const l = session.letter(id)
-      if (!l) throw new Error('Письмо не найдено: повторите этап.')
-      try {
-        await openOutlookDraft({ to: l.email, subject: l.subject, html: l.html })
-        log('info', `${l.managerName}: черновик письма открыт в Outlook.`)
-        return 'outlook' as const
-      } catch (err) {
-        // Запасной путь: письмо в буфер обмена, пустое письмо с адресом и темой.
-        await clipboard.write([new ClipboardItem({ 'text/html': l.html, 'text/plain': l.text })])
-        await shell.openExternal(`mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent(l.subject)}`)
-        log('warn', `${l.managerName}: Outlook через COM недоступен (${(err as Error).message.split('\n')[0]}). Письмо скопировано в буфер обмена — вставьте его в тело письма (Ctrl+V).`)
-        return 'clipboard' as const
-      }
-    }),
-  )
-  ipcMain.handle('openPath', async (_e, p: string) => {
-    await shell.openPath(p)
-  })
 
   await win.loadFile(join(__dirname, '..', 'ui', 'index.html'))
-  app.on('window-all-closed', () => app.quit())
+  // Перед выходом — отложенная запись настроек.
+  app.on('window-all-closed', () => void settings.flush().finally(() => app.quit()))
 }
 
 void main()

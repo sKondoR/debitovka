@@ -1,5 +1,4 @@
-import type { IsoDate, Manager } from './types'
-import { formatDate } from './values'
+import type { Manager } from './types'
 
 /** Без регистра, ё → е: так сравниваются фамилии и имена файлов. */
 const fold = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
@@ -48,21 +47,4 @@ export function duplicateSurnames(managers: Manager[]): Set<string> {
     seen.add(key)
   }
   return dup
-}
-
-/** Отчёты приложения: ключ (имя в resultNames, путь в stages.resultsFolder) и название для экрана и лога. */
-export const REPORTS = [
-  { key: 'general', title: 'ОБЩАЯ' },
-  { key: 'debt', title: 'ДЗ' },
-] as const
-
-export type ReportKey = (typeof REPORTS)[number]['key']
-
-/** Покрашенная копия в папке сверки: «приложение — ОБЩАЯ ДЗ 05.12.2026.xlsx», «вручную — <имя ручного файла>». */
-export const compareCopyName = (side: 'app' | 'manual', fileName: string) => `${side === 'app' ? 'приложение' : 'вручную'} — ${fileName}`
-
-/** Имена в папке результатов одной даты отчёта: папка <ДД.ММ.ГГГГ>, копии, отчёты ОБЩАЯ и ДЗ, сверка, лог. */
-export function resultNames(reportDate: IsoDate) {
-  const date = formatDate(reportDate)
-  return { dir: date, copies: 'менеджеры', general: `ОБЩАЯ ДЗ ${date}.xlsx`, debt: `ДЗ ${date}.xlsx`, compare: 'сверка', log: 'лог.txt' }
 }

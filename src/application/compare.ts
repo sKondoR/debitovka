@@ -1,15 +1,14 @@
-import { mkdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { BookCompare } from '../domain/compare'
 import { compareBooks, compareLog } from '../domain/compare'
-import type { ReportKey } from '../domain/files'
-import { compareCopyName, REPORTS } from '../domain/files'
+import type { Report, ReportKey } from '../domain/results'
+import { compareCopyName } from '../domain/results'
 import type { Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
-import { readBook, writeMarked } from '../infra/xlsx'
+import type { Books } from './books'
 import type { Log } from './io'
-import { fileError, isFile, logAll } from './io'
-import { resultsFolder } from './stages'
+import { logAll } from './io'
+import { resultsFolder } from './results'
 
 /** Ручные отчёты клиента: путь к файлу по ключу отчёта. Нет ключа — отчёт не сверяется. */
 export type ManualReports = Partial<Record<ReportKey, string>>
@@ -23,14 +22,11 @@ export interface CompareView {
   files: string[]
 }
 
-async function compareOne(p: { title: string; appFile: string; manualFile: string }, s: Settings): Promise<BookCompare> {
-  if (!(await isFile(p.appFile))) throw new Error(`Нет отчёта приложения ${p.appFile}. Сначала соберите отчёты на ${formatDate(s.reportDate)} (вкладка «Задачи и логи»).`)
-  if (!(await isFile(p.manualFile))) throw new Error(`Не найден ваш файл: ${p.manualFile}`)
-  try {
-    return compareBooks(...(await Promise.all([readBook(p.appFile), readBook(p.manualFile)])))
-  } catch (err) {
-    throw new Error(`Не удалось прочитать файлы: ${(err as Error).message}`)
-  }
+async function compareOne(books: Books, p: { appFile: string; manualFile: string }, layout: Report['layout'], s: Settings): Promise<BookCompare> {
+  if (!(await books.exists(p.appFile))) throw new Error(`Нет отчёта приложения ${p.appFile}. Сначала соберите отчёты на ${formatDate(s.reportDate)} (вкладка «Задачи и логи»).`)
+  await books.requireFile(p.manualFile, 'ваш файл')
+  const [app, manual] = await Promise.all([books.readBook(p.appFile), books.readBook(p.manualFile)])
+  return compareBooks(app, manual, layout)
 }
 
 /**
@@ -38,19 +34,19 @@ async function compareOne(p: { title: string; appFile: string; manualFile: strin
  * mark: копии обоих файлов с красным фоном в различиях — в <результаты>/<дата>/сверка/. Сами файлы не меняются.
  * Итог сверки пишется в лог только без mark: покраска идёт после «Сверить», её итог уже в логе.
  */
-export async function compareReports(s: Settings, manual: ManualReports, mark: boolean, log: Log): Promise<CompareView> {
-  if (!s.paths.resultsDir) throw new Error('Не указана папка результатов (вкладка «Конфиг»).')
+export async function compareReports(books: Books, s: Settings, manual: ManualReports, mark: boolean, log: Log): Promise<CompareView> {
+  await books.requireDir(s.paths.resultsDir, 'папка результатов')
   const folder = resultsFolder(s)
-  const pairs = REPORTS.flatMap((r) => {
+  const pairs = folder.reports.flatMap((r) => {
     const manualFile = manual[r.key]
-    return manualFile ? [{ title: r.title, appFile: folder[r.key], manualFile }] : []
+    return manualFile ? [{ title: r.title, appFile: r.path, manualFile, layout: r.layout }] : []
   })
   if (!pairs.length) throw new Error('Выберите хотя бы один свой отчёт: ОБЩАЯ или ДЗ.')
 
   const reports: ReportCompare[] = []
-  for (const p of pairs) {
+  for (const { layout, ...p } of pairs) {
     try {
-      const result = await compareOne(p, s)
+      const result = await compareOne(books, p, layout, s)
       if (!mark) logAll(log, compareLog(p.title, result))
       reports.push({ ...p, result })
     } catch (err) {
@@ -70,17 +66,8 @@ export async function compareReports(s: Settings, manual: ManualReports, mark: b
   )
   const files: string[] = []
   if (copies.length) {
-    try {
-      await mkdir(folder.compare, { recursive: true })
-    } catch (err) {
-      throw new Error(`Не удалось создать папку ${folder.compare}: ${(err as Error).message}`)
-    }
     for (const c of copies) {
-      try {
-        await writeMarked(c.src, c.dest, c.marks, c.recalc)
-      } catch (err) {
-        throw fileError(err, 'записать', c.dest)
-      }
+      await books.writeMarked(c.src, c.dest, c.marks, c.recalc)
       files.push(c.dest)
     }
     log('done', `Сверка: различия покрашены красным в копиях. Папка: ${folder.compare}.`)

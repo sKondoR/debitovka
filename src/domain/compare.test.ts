@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compareBooks, compareLog, withoutComputed, sameValue, showValue } from './compare'
-import { DEBT, GENERAL, type Layout } from './report'
+import { GENERAL, type Layout } from './report'
 import type { BookSheet } from './types'
 
 const HEAD = ['Менеджер', '№ заказа', 'Заказчик', 'Валюта', 'Сумма счета', 'Сумма оплаты', 'ДЗ по счету']
@@ -29,17 +29,25 @@ describe('сверка: значения', () => {
     expect(showValue(new Date(Date.UTC(2026, 11, 5)))).toBe('05.12.2026')
   })
 
-  it('колонки ключа и сумм в ОБЩАЯ и ДЗ одни и те же', () => {
-    const key = (L: Layout) => [L.manager, L.number, L.customer, L.currency, L.invoice, L.paid, L.debt, L.rub]
-    expect(key(DEBT)).toEqual(key(GENERAL))
-  })
 })
 
 describe('сверка: строки', () => {
+  it('ключ строки — по раскладке отчёта', () => {
+    const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000])
+    const manual = book(['Иванов Иван', 'А-9', 'Альфа', 'руб.', 1000])
+    expect(compareBooks(app, manual, GENERAL).sheets[0]!.rows.map((r) => [r.appRow, r.manualRow])).toEqual([
+      [2, null],
+      [null, 2],
+    ])
+    // Номер заказа в другой колонке: строки связываются, B — различие в ячейке.
+    const moved: Layout = { ...GENERAL, number: 'E' }
+    expect(compareBooks(app, manual, moved).sheets[0]!.rows.map((r) => r.cells.map((c) => c.col))).toEqual([[2]])
+  })
+
   it('строки связываются по ключу, а не по номеру: лишняя строка не сдвигает сверку', () => {
     const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, { formula: 'E2-F2' }], ['Иванов Иван', 'А-2', 'Бета', 'руб.', 500, 0, { formula: 'E3-F3' }])
     const manual = book(['Иванов Иван', 'А-0', 'Гамма', 'руб.', 1, 0, 1], ['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, 800], ['Иванов Иван', 'А-2', 'Бета', 'руб.', 500, 100, 400])
-    const r = compareBooks(app, manual)
+    const r = compareBooks(app, manual, GENERAL)
     const s = r.sheets[0]!
     expect(s.appRows).toBe(3)
     expect(s.manualRows).toBe(4)
@@ -58,7 +66,7 @@ describe('сверка: строки', () => {
     const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, { formula: 'E2-F2' }], ['Иванов Иван', 'ИТОГО:', null, 'руб.', { formula: 'SUM(E2)' }, { formula: 'SUM(F2)' }])
     // Своя правка — F2; G2 и ИТОГО пересчитались по формулам. E3 — число вместо формулы: это правка.
     const manual = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 300, { formula: 'E2-F2' }], ['Иванов Иван', 'ИТОГО:', null, 'руб.', 999, { formula: 'SUM(F2)' }])
-    const r = compareBooks(app, manual)
+    const r = compareBooks(app, manual, GENERAL)
     expect(r.sheets[0]!.rows.map((row) => row.cells.map((c) => [c.col, c.computed]))).toEqual([
       [
         [6, false],
@@ -89,13 +97,13 @@ describe('сверка: строки', () => {
     const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000, 200, 800])
     // E–G — колонки сумм: текст «1 000,00» — то же число 1000.
     const manual = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', '1 000,00', '200', '800,00'])
-    expect(compareBooks(app, manual).sheets[0]!.rows).toEqual([])
+    expect(compareBooks(app, manual, GENERAL).sheets[0]!.rows).toEqual([])
   })
 
   it('строка только в отчёте приложения; повторные ключи (ИТОГО) связываются по порядку', () => {
     const app = book(['Иванов Иван', 'ИТОГО:', null, 'руб.', 10], ['Иванов Иван', 'ИТОГО:', null, 'руб.', 20], ['Петров Пётр', 'Б-1', 'Альфа', 'руб.', 5])
     const manual = book(['Иванов Иван', 'ИТОГО:', null, 'руб.', 10], ['Иванов Иван', 'ИТОГО:', null, 'руб.', 21])
-    const s = compareBooks(app, manual).sheets[0]!
+    const s = compareBooks(app, manual, GENERAL).sheets[0]!
     expect(s.rows.map((r) => [r.appRow, r.manualRow, r.cells.map((c) => c.col)])).toEqual([
       [3, 3, [5]],
       [4, null, []],
@@ -105,7 +113,7 @@ describe('сверка: строки', () => {
   it('одинаковые книги — различий нет; лишний лист — заметка', () => {
     const app = book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000])
     const manual = [...book(['Иванов Иван', 'А-1', 'Альфа', 'руб.', 1000]), { name: 'Мой лист', cells: [['x']] }]
-    const r = compareBooks(app, manual)
+    const r = compareBooks(app, manual, GENERAL)
     expect(r.sheets[0]!.rows).toEqual([])
     expect(r.notes).toEqual(['Лист «Мой лист» есть только в вашем файле: он не сверяется.'])
     expect(compareLog('ОБЩАЯ', r)).toEqual([
@@ -116,7 +124,7 @@ describe('сверка: строки', () => {
 
   it('на втором листе ключ — Менеджер и Заказчик', () => {
     const second = (sum: number): BookSheet => ({ name: 'ЗАКАЗЧИКИ ИТОГО ДЗ', cells: [['Менеджер', 'Заказчик', 'Оплата', 'Долг'], ['Иванов Иван', 'Альфа', 1, sum]] })
-    const r = compareBooks([...book(), second(5)], [...book(), second(6)])
+    const r = compareBooks([...book(), second(5)], [...book(), second(6)], GENERAL)
     expect(r.sheets[1]!.rows).toEqual([{ appRow: 2, manualRow: 2, label: 'Иванов Иван · Альфа', cells: [{ col: 4, app: 5, manual: 6, computed: false }] }])
   })
 })

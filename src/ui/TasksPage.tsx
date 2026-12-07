@@ -3,7 +3,7 @@ import type { CheckView, SessionState } from '../application/session'
 import type { Notice, Proposal } from '../domain/check'
 import type { Letter } from '../domain/letters'
 import { missingRates } from '../domain/settings'
-import type { Mapping, Settings } from '../domain/types'
+import type { Settings } from '../domain/types'
 import { formatDate } from '../domain/values'
 import type { LogLine } from '../electron/api'
 import { appApi, errorText, fileName } from './app-api'
@@ -179,25 +179,23 @@ function LogPanel(props: { lines: LogLine[]; onClear: () => void }) {
   )
 }
 
-export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenConfig: () => void; onRemembered: (added: Mapping[]) => void }) {
+/** Состояние этапов ведёт сессия в процессе Electron (application/session.ts): страница только показывает его. */
+export function TasksPage(props: { settings: Settings; session: SessionState; hidden: boolean; onOpenConfig: () => void }) {
   const [lines, setLines] = useState<LogLine[]>([])
   const [busy, setBusy] = useState<'check' | 'apply' | 'build' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Состояние этапов ведёт сессия в процессе Electron (application/session.ts): окно только показывает его.
-  const [session, setSession] = useState<SessionState>({ check: null, letters: [], files: [], remembered: [] })
-  const [checkRun, setCheckRun] = useState(0)
-  const { check: view, letters, files } = session
+  const { check: view, letters, reports } = props.session
+  // Идёт этап или сверка (в том числе с другой вкладки): новый не начать.
+  const locked = busy !== null || props.session.running
 
-  useEffect(() => appApi().onLog((l) => setLines((prev) => [...prev, l].slice(-2000))), [])
+  useEffect(() => appApi().on('log', (l) => setLines((prev) => [...prev, l].slice(-2000))), [])
 
-  const run = <T,>(kind: 'check' | 'apply' | 'build', fn: () => Promise<T>): Promise<T | null> => {
+  /** Запрос этапа; состояние приходит событием state. */
+  const run = (kind: 'check' | 'apply' | 'build', fn: () => Promise<void>) => {
     setBusy(kind)
     setError(null)
-    return fn()
-      .catch((err: unknown) => {
-        setError(errorText(err))
-        return null
-      })
+    void fn()
+      .catch((err: unknown) => setError(errorText(err)))
       .finally(() => setBusy(null))
   }
 
@@ -240,14 +238,10 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
           </ul>
           <button
             className="primary"
-            disabled={busy !== null}
-            onClick={async () => {
-              if (files.length && !confirm('Новая проверка удалит собранные отчёты ОБЩАЯ и ДЗ. После проверки их нужно собрать заново. Продолжить?')) return
-              const next = await run('check', () => appApi().runCheck())
-              if (next) {
-                setSession(next)
-                setCheckRun((n) => n + 1)
-              }
+            disabled={locked}
+            onClick={() => {
+              if (reports.length && !confirm('Новая проверка удалит собранные отчёты ОБЩАЯ и ДЗ. После проверки их нужно собрать заново. Продолжить?')) return
+              run('check', () => appApi().check())
             }}
           >
             <Icon name={busy === 'check' ? 'loader' : 'play'} size={16} />
@@ -280,18 +274,15 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
           )}
           <button
             className="primary"
-            disabled={busy !== null}
-            onClick={async () => {
-              const next = await run('build', () => appApi().buildReports())
-              if (next) setSession(next)
-            }}
+            disabled={locked}
+            onClick={() => run('build', () => appApi().build())}
           >
             <Icon name={busy === 'build' ? 'loader' : 'table'} size={16} />
             {busy === 'build' ? 'Собираю…' : 'Собрать отчёты'}
           </button>
-          {files.length > 0 && (
+          {reports.length > 0 && (
             <ul className="file-list">
-              {files.map((f) => (
+              {reports.map((f) => (
                 <li key={f}>
                   <button className="link" onClick={() => void appApi().openPath(f)}>
                     <Icon name="fileText" size={15} />
@@ -308,16 +299,10 @@ export function TasksPage(props: { settings: Settings; hidden: boolean; onOpenCo
 
       {view && (
         <Approval
-          key={checkRun}
+          key={view.run}
           view={view}
-          busy={busy !== null}
-          onApprove={async (ids) => {
-            const next = await run('apply', () => appApi().applyCheck(ids))
-            if (next) {
-              setSession(next)
-              props.onRemembered(next.remembered)
-            }
-          }}
+          busy={locked}
+          onApprove={(ids) => run('apply', () => appApi().approve(ids))}
         />
       )}
 

@@ -1,22 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppApi, LogLine } from './api'
+import type { AppApi, Bridge } from './api'
+import { INVOKE } from './api'
 
-const api: AppApi = {
-  getSettings: () => ipcRenderer.invoke('getSettings'),
-  saveSettings: (s) => ipcRenderer.invoke('saveSettings', s),
-  pickPath: (kind) => ipcRenderer.invoke('pickPath', kind),
-  loadRates: (url, date) => ipcRenderer.invoke('loadRates', url, date),
-  runCheck: () => ipcRenderer.invoke('runCheck'),
-  applyCheck: (approved) => ipcRenderer.invoke('applyCheck', approved),
-  buildReports: () => ipcRenderer.invoke('buildReports'),
-  compareReports: (manual, mark) => ipcRenderer.invoke('compareReports', manual, mark),
-  openLetter: (id) => ipcRenderer.invoke('openLetter', id),
-  openPath: (path) => ipcRenderer.invoke('openPath', path),
-  onLog: (cb) => {
-    const listener = (_e: unknown, line: LogLine) => cb(line)
-    ipcRenderer.on('log', listener)
-    return () => ipcRenderer.off('log', listener)
-  },
+/** Ошибка канала — текстом обработчика, без служебного префикса Electron. */
+const invoke = (name: keyof AppApi) => (...args: unknown[]) =>
+  ipcRenderer.invoke(name, ...args).catch((err: Error) => {
+    throw new Error(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+  })
+
+const on: Bridge['on'] = (event, cb) => {
+  const listener = (_e: unknown, value: Parameters<typeof cb>[0]) => cb(value)
+  ipcRenderer.on(event, listener)
+  return () => void ipcRenderer.off(event, listener)
 }
 
-contextBridge.exposeInMainWorld('app', api)
+const bridge = { ...(Object.fromEntries(INVOKE.map((name) => [name, invoke(name)])) as unknown as AppApi), on } satisfies Bridge
+
+contextBridge.exposeInMainWorld('app', bridge)

@@ -2,8 +2,8 @@ import { useState } from 'react'
 import type { CompareView, ManualReports, ReportCompare } from '../application/compare'
 import type { RowDiff, SheetCompare } from '../domain/compare'
 import { compareSummary, showValue, withoutComputed } from '../domain/compare'
-import type { ReportKey } from '../domain/files'
-import { REPORTS, resultNames } from '../domain/files'
+import type { ReportKey } from '../domain/results'
+import { REPORTS, reportFileName } from '../domain/results'
 import type { IsoDate, Settings } from '../domain/types'
 import { colLetter, formatDate } from '../domain/values'
 import { appApi, errorText, fileName } from './app-api'
@@ -120,7 +120,7 @@ function ReportResult({ report, showComputed }: { report: ReportCompare; showCom
 }
 
 /** Сверка отчётов приложения с отчётами, которые клиент собрал вручную. Не размонтируется: выбор файлов и итог живут, пока открыто окно. */
-export function ComparePage(props: { settings: Settings; hidden: boolean }) {
+export function ComparePage(props: { settings: Settings; running: boolean; hidden: boolean }) {
   const s = props.settings
   const [manual, setManual] = useState<ManualReports>({})
   const [busy, setBusy] = useState<'compare' | 'mark' | null>(null)
@@ -140,7 +140,7 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
     setBusy(mark ? 'mark' : 'compare')
     setError(null)
     appApi()
-      .compareReports(manual, mark)
+      .compare(manual, mark)
       .then((next) => setResult({ date, view: next }))
       .catch((err: unknown) => {
         setError(errorText(err))
@@ -150,6 +150,8 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
       .finally(() => setBusy(null))
   }
   const chosen = REPORTS.some((r) => manual[r.key])
+  // Идёт этап или сверка (в том числе с другой вкладки): сверку не начать.
+  const locked = busy !== null || props.running
 
   return (
     <div className="page" hidden={props.hidden}>
@@ -177,7 +179,7 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
           {REPORTS.map((r) => (
             <div className="field" key={r.key}>
               <span className="field-head">{r.title}</span>
-              <span className="muted small">с отчётом приложения «{resultNames(s.reportDate)[r.key]}»</span>
+              <span className="muted small">с отчётом приложения «{reportFileName(r, s.reportDate)}»</span>
               <div className="row">
                 <input readOnly value={manual[r.key] ?? ''} placeholder="Файл не выбран — не сверяется" title={manual[r.key]} />
                 <button
@@ -199,11 +201,11 @@ export function ComparePage(props: { settings: Settings; hidden: boolean }) {
           ))}
         </div>
         <div className="row">
-          <button className="primary" disabled={busy !== null || !chosen} onClick={() => run(false)}>
+          <button className="primary" disabled={locked || !chosen} onClick={() => run(false)}>
             <Icon name={busy === 'compare' ? 'loader' : 'search'} size={16} />
             {busy === 'compare' ? 'Сверяю…' : 'Сверить'}
           </button>
-          <button disabled={busy !== null || !view} title={view ? '' : 'Сначала нажмите «Сверить»'} onClick={() => run(true)}>
+          <button disabled={locked || !view} title={view ? '' : 'Сначала нажмите «Сверить»'} onClick={() => run(true)}>
             <Icon name={busy === 'mark' ? 'loader' : 'pencil'} size={16} />
             {busy === 'mark' ? 'Крашу…' : 'Покрасить различия в копиях'}
           </button>
