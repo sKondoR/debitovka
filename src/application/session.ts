@@ -81,7 +81,10 @@ export function createSession({ settings, books, log, onState }: SessionDeps) {
     if (!onState) return
     const snap = snapshot()
     const s = settings.get()
-    published = published.then(async () => onState({ ...snap, reports: await builtReports(books, s) }))
+    // Сбой одного события не обрывает цепочку: следующие состояния дойдут до окна.
+    published = published
+      .then(async () => onState({ ...snap, reports: await builtReports(books, s) }))
+      .catch((err: unknown) => log('error', `Состояние этапов не передано окну: ${(err as Error).message}`))
   }
   const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
     if (running) throw new Error('Подождите: предыдущий этап ещё выполняется.')

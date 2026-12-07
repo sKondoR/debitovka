@@ -95,4 +95,20 @@ describe('этапы на диске в памяти: ошибки файлов'
       [false, [general]],
     ])
   })
+
+  it('сессия: сбой одного события не обрывает следующие', async () => {
+    const { s, books, log, lines } = setup()
+    const states: boolean[] = []
+    const onState = (st: { running: boolean }) => {
+      if (!states.length) {
+        states.push(st.running)
+        throw new Error('окно закрыто')
+      }
+      states.push(st.running)
+    }
+    const session = createSession({ settings: { get: () => s, remember: () => [] }, books, log, onState })
+    await session.build()
+    await expect.poll(() => states).toEqual([true, false])
+    expect(lines).toContainEqual(['error', 'Состояние этапов не передано окну: окно закрыто'])
+  })
 })

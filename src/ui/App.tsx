@@ -34,26 +34,38 @@ export function App() {
   // Подписка — до первого запроса: событие о курсах при запуске не потеряется. При запуске курсы грузятся, если на дату отчёта их ещё нет.
   useEffect(() => {
     const api = appApi()
+    // Ответ на запрос состояния не затирает событие state, пришедшее раньше него.
+    let stateEvent = false
     const off = [
       api.on('settings', (e) => {
         if (e.kind === 'patch') setSettings((cur) => cur && { ...cur, ...e.patch })
         else if (e.kind === 'saved') setSaveError(e.error)
         else setRatesLoad({ busy: e.busy, error: e.error })
       }),
-      api.on('state', setSession),
+      api.on('state', (st) => {
+        stateEvent = true
+        setSession(st)
+      }),
     ]
     void api.getSettings().then((s) => {
       setSettings(s)
       void api.refreshRates(false)
     })
-    void api.sessionState().then(setSession)
+    void api.sessionState().then((st) => {
+      if (!stateEvent) setSession(st)
+    })
     return () => off.forEach((f) => f())
   }, [])
 
-  /** Правка настроек: сразу на экране и в процессе — только изменённые поля. */
+  /**
+   * Правка настроек: только поля, которые изменила страница (next построен от показанных settings).
+   * На экран — поверх последней копии: событие patch, пришедшее до перерисовки, не затирается.
+   */
   const change = (next: Settings) => {
-    if (settings) void appApi().changeSettings(changedFields(settings, next))
-    setSettings(next)
+    if (!settings) return
+    const patch = changedFields(settings, next)
+    void appApi().changeSettings(patch)
+    setSettings((cur) => cur && { ...cur, ...patch })
   }
 
   return (
